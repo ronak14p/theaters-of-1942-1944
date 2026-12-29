@@ -2,7 +2,7 @@
 
 **Live playable demo:** [https://theaters-1942-1944.pages.dev](https://theaters-1942-1944.pages.dev) · **Remix prompts:** [PROMPTS.md](./PROMPTS.md)
 
-![Theaters of 1942–1944 — Midway Finale](./public/social-card.png)
+![Theaters of 1942–1944 — Dive over Midway](./public/social-card.png)
 
 An interactive 3D WWII historical battle diorama for the browser. Follow the director, freeze a moment and move among the models, or pick a vehicle to read its field card. The exhibit opens directly into Omaha Beach without an account, backend, audio download or remote asset service.
 
@@ -64,24 +64,24 @@ Link to a scene with `?scene=midway&t=55&cam=cockpit`. Use the scene and camera 
 | `bastogne` | `foxhole`, `turret`, `canopy` |
 | `midway` | `cockpit`, `bomb`, `bridge` |
 
-Playback starts paused when reduced motion is requested. Audio requires a deliberate activation. The continuous synthesized ambience runs independently of the visual timeline. Pausing stops new timeline cues. Hiding the tab suspends the audio context. Muting silences all layers.
+Playback starts paused when reduced motion is requested. Audio requires a deliberate activation. The continuous synthesized ambience runs independently of the visual timeline. Pausing stops new timeline cues. Hiding the tab suspends the audio context. Muting silences all layers. If WebGL recovers after context loss, the exhibit reopens paused at the same instant and camera, with live strikes cleared. Enable sound again to resume audio.
 
 ## Screenshots
 
 After building, run `npx playwright install chromium` and `npm run capture`. Alternatively set `CHROMIUM_PATH` to an existing Chromium executable. The script starts a temporary loopback server, uses the SwiftShader software renderer, checks controls, layout and browser errors, then closes Chromium and the server.
 
-The Midway capture exports a 1200 × 630 social card to `public/social-card.png` using ImageMagick 7 (`magick`) for palette compression. Rebuild after changing the card. The Open Graph and Twitter image paths are relative for subdirectory hosting. For crawlers requiring absolute URLs, prefix both paths with the published site URL.
+The Midway capture exports a 1200 × 630 social card to `public/social-card.png` using ImageMagick 7 (`magick`) for palette compression. Rebuild after changing the card. The Open Graph and Twitter image tags point to the published card.
 
-All other generated screenshots stay outside version control. Find `omaha-desktop.png`, `omaha-closeup.png` and `omaha-mobile.png` in `captures/`, plus the same three views with `bastogne` and `midway` prefixes, and `cinema-mode.png` for an unobstructed carrier view. The phase, finale, ride and strike captures cover the rest of the sequence. Set `CAPTURE_SCENE` to a scene slug to split the software-rendering run. Use `npm run capture -- my-directory` to choose another output directory.
+All other generated screenshots stay outside version control. Find `omaha-desktop.png`, `omaha-closeup.png` and `omaha-mobile.png` in `captures/`, plus the same three views with `bastogne` and `midway` prefixes, and `cinema-mode.png` for an unobstructed carrier view. The full run includes five unit portraits and three rides per theater, phase and finale views, strikes, inspector layouts and a `report.json` with draw counts and verification results. Set `CAPTURE_SCENE` to a scene slug to split the software-rendering run. Use `npm run capture -- my-directory` to choose another output directory.
 
 ## How it works
 
 - `src/story.ts` contains the archive cards, captions, timing functions and camera rails. Each world samples the same clock, including when seeking backward.
-- `src/kit.ts` bakes rigid geometry into vertex-colored meshes and keeps moving joints independent. Scene construction uses a seeded generator. The three worlds are cached on first use.
-- `src/models.ts`, `land.ts`, `height.ts` and `pacific.ts` assemble the people, vehicles and landscapes. `src/air.ts` contains the sky and water shaders, glow texture and instanced particle fields.
-- `src/graphics.ts` manages sky reflections, shot-fitted shadow maps and HDR bloom. Lite keeps tone mapping and reduces shadow and particle load.
+- `src/sculpt.ts` builds lofts, turned profiles and beveled plates. `src/kit.ts` batches rigid parts and instances joints while retaining individual pick targets. `src/textures.ts` generates and caches aligned albedo, normal and roughness maps.
+- `src/models.ts`, `aircraft.ts` and `naval.ts` build the people and vehicles. `terrain.ts`, `height.ts` and `landmarks.ts` shape the landscape. `land.ts` and `pacific.ts` stage the action.
+- `src/environment.ts` shades the cloud layers, waves, foam and moving wakes. `src/air.ts` animates smoke, flak, spray and snow. `src/graphics.ts` filters sky reflections and manages shot-fitted shadows, depth-based contact shading, HDR bloom and filmic tone mapping. Lite skips the full-screen effects and reduces shadow and particle load.
 - `src/views.ts` resolves mounted views and tests inspector sight lines. `src/strike.ts` contains live effects and `src/events.ts` shares visual cue timing with the stereo mix.
 - `src/main.ts` joins Three.js, OrbitControls and the HTML interface. `src/audio.ts` builds the Web Audio graph from oscillators, filtered noise, gain envelopes and stereo panners.
-- `tests/story.test.ts` exercises scene transforms, repeatability, camera limits, model cards, playback, switching and mobile framing. `tests/lifecycle.test.ts` checks audio headroom, voice cleanup and WebGL shutdown. `tests/revision.test.ts` checks the finales, tank clearance, inspector visibility, live strikes and draw budget. The Playwright capture runs against the built site.
+- `tests/story.test.ts` exercises scene transforms, repeatability, camera limits, model cards, playback, switching and mobile framing. `tests/lifecycle.test.ts` checks audio headroom, voice cleanup and WebGL shutdown. `tests/revision.test.ts` checks the finales, tank clearance, inspector visibility, live strikes and draw budget. `tests/visuals.test.ts` covers material fields, model geometry, ramp and terrain contact, wake alignment, sight lines and the budget with six active strikes. Playwright checks the built site for shader errors, resource growth across repeated scene switches and WebGL recovery. A separate in-memory browser probe samples squad and vehicle clearance at 60 Hz.
 
 See [PROMPTS.md](PROMPTS.md) for the remix brief. The project code and generated artwork are provided under the [MIT license](LICENSE). Library dependencies retain their own licenses.

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { World, mesh, v, sin, cos, pi, group, random } from './kit'
+import { film } from './textures'
+import { World, mesh, v, sin, cos, pi, group } from './kit'
 import { age } from './events'
 import { clamp, Point } from './story'
 const noise = `
@@ -9,152 +10,7 @@ float n(vec2 p){
  return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);
 }
 float fb(vec2 p){return n(p)*.53+n(p*2.24)*.26+n(p*5.13)*.14+n(p*11.4)*.07;}`
-export function atmosphere(w: World) {
-  const i = w.index,
-    winter = i === 1,
-    sea = i === 2
-  const haze = [0xfac28e, 0x7998c2, 0xa3d5ec][i]
-  w.scene.fog = new T.FogExp2(haze, [0.0108, 0.019, 0.0039][i])
-  w.scene.add(
-    new T.HemisphereLight(
-      [0xffedd6, 0xc1d9ff, 0xfffdfa][i],
-      [0xb99278, 0x687499, 0x7fbbde][i],
-      winter ? 1.25 : 1.39,
-    ),
-  )
-  const sun = new T.DirectionalLight([0xffd096, 0xb9daff, 0xffebca][i], winter ? 2.55 : 3.18)
-  const dir = v(
-    ...(
-      [
-        [-0.81, 0.273, -1],
-        [0.3, 0.76, -1],
-        [-0.78, 0.8, 0.33],
-      ] as Point[]
-    )[i],
-  ).normalize()
-  w.sun = sun
-  w.lightDirection.copy(dir)
-  w.scene.add(sun.target)
-  sun.position.copy(dir).multiplyScalar(110)
-  sun.castShadow = true
-  const r = sea ? 58 : 36
-  Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 230 })
-  sun.shadow.mapSize.set(2048, 2048)
-  sun.shadow.bias = -0.00028
-  sun.shadow.normalBias = 0.032
-  w.scene.add(sun)
-  const bounce = new T.DirectionalLight(winter ? 0xffb37b : 0xffeece, winter ? 1.23 : 0.84)
-  bounce.position.set(winter ? -7 : 6, 3, 4)
-  w.scene.add(bounce)
-  const clock = { value: 0 }
-  const sky = mesh(
-    w.scene,
-    new T.SphereGeometry(510, 32, 16),
-    new T.ShaderMaterial({
-      side: T.BackSide,
-      depthWrite: false,
-      uniforms: {
-        clock,
-
-        dir: { value: dir },
-        topColor: { value: new T.Color([0x485679, 0x101d41, 0x0962ae][i]) },
-        horizon: { value: new T.Color(haze) },
-        cloud: { value: new T.Color([0x847879, 0x415170, 0xfffefa][i]) },
-      },
-      vertexShader: `varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}`,
-      fragmentShader: `varying vec3 ray;uniform vec3 dir,topColor,horizon,cloud;uniform float clock;
-  ${noise}
-  void main(){
-   vec3 d=normalize(ray);float h=max(0.,d.y);
-   vec2 p=d.xz/(h+.08)*1.16+clock*.009;
-   float a=fb(p+fb(p*.61));
-   vec3 base=mix(horizon,topColor,smoothstep(-.01,.49,h));
-   vec3 c=mix(base,cloud*(.57+fb(p*2.)),smoothstep(.42,.68,a)*smoothstep(.0,.14,h));
-   float sun=length(d-dir);
-   c+=vec3(1.,.62,.27)*(.38*exp(-sun*3.)+1.28*exp(-sun*11.));
-   c=mix(c,vec3(5.6,3.4,1.29),1.-smoothstep(.032,.037,sun));
-   gl_FragColor=vec4(c,1.);
-   #include <tonemapping_fragment>
- #include <colorspace_fragment>
-  }`,
-    }),
-  )
-  w.sky = sky
-  sky.frustumCulled = false
-  sky.renderOrder = -10
-  w.frames.push((t) => (clock.value = t))
-}
-export function ocean(w: World) {
-  const pacific = w.index === 2,
-    size = pacific ? 720 : 300
-  const surface = new T.PlaneGeometry(size, size, 240, 240).rotateX(-pi / 2)
-  const time = { value: 0 }
-  const waterMesh = mesh(
-    w.scene,
-    surface,
-    new T.ShaderMaterial({
-      transparent: !pacific,
-      depthWrite: pacific,
-      uniforms: {
-        time,
-        dir: { value: w.lightDirection },
-        amplitude: { value: pacific ? 0.45 : 0.145 },
-        beach: { value: pacific ? 0 : 1 },
-        deep: { value: new T.Color(pacific ? 0x075085 : 0x2d4d56) },
-        light: { value: new T.Color(pacific ? 0x22a5b5 : 0xa0b3af) },
-        fogColor: { value: w.scene.fog!.color },
-      },
-      vertexShader: `varying vec3 p;uniform float time,amplitude;
- void main(){p=position;float a=p.x*.54+p.z*.31;
- p.y=amplitude*(sin(p.z*1.1+time*2.+sin(a))+.45*sin(a*2.-time)+.62*cos(a+time*.74));
- gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec3 p;uniform float beach,time,amplitude;uniform vec3 deep,light,fogColor,dir;
- ${noise}
- void main(){
- vec3 eye=cameraPosition-p;float dist=length(eye);vec3 d=normalize(eye);
- vec3 norm=normalize(cross(dFdx(p),dFdy(p)));
- float k=n(p.xz*vec2(.63,1.93)+vec2(-time*.6,time));
- float waves=n(p.xz*.34+vec2(-time*.13,time*.23));
- vec3 ripple=vec3(.16*(waves-.5),1.,.23*(k-.5));
- norm=normalize(mix(norm,ripple,mix(.61,.27,beach)));
- vec3 ref=reflect(-d,norm);
- vec3 water=mix(deep,light,clamp(.24+.32*p.y/amplitude+k*.23,.0,.88));
- water=mix(water,fogColor,pow(1.-max(0.,d.y),4.)*.42);
- float foam=smoothstep(1.63,2.29,p.y/amplitude+k*.65)*.75;
- float alpha=1.;
- if(beach>.5){
-   // Same planar beach profile as the height field. Fade before the depth test cuts off.
-   float depth=p.y-(9.-p.z)*.095;
-   float edge=depth+.054*(waves-.5);
-   alpha=smoothstep(.0,.16,depth);
-   float lace=fb(p.xz*vec2(1.8,3.7)+vec2(.1,time*.48));
-   float swash=1.-smoothstep(.065,.34,edge+.09*sin(p.x*1.5+time)*lace);
-   foam+=swash*(.32+.57*smoothstep(.31,.67,lace));
-   foam+=.27*(1.-smoothstep(.02,.11,abs(edge-.21-.1*waves)))*lace;
- }
- water=mix(water,vec3(.86,.94,.97),clamp(foam,0.,1.));
- float sun=max(dot(ref,dir),0.);
- float spec=2.1*pow(sun,36.)+.13*smoothstep(.72,.98,k)*waves;
- water+=vec3(1.,.88,.68)*spec*(1.-smoothstep(50.,145.,dist));
- gl_FragColor=vec4(mix(water,fogColor,1.-exp(-pow(dist*mix(.0039,.0108,beach),2.))),alpha);
- #include <tonemapping_fragment>
- #include <colorspace_fragment>
- }`,
-    }),
-  )
-  waterMesh.renderOrder = -2
-  if (!pacific) {
-    for (let i = 0; i < 19; i++) {
-      const mist = puff(w.scene, 0xe9ede3)
-      mist.scale.set(6.7, 1.24, 1)
-      w.frames.push((t) => {
-        mist.position.set((i - 9) * 3.5 + sin(t * 0.55 + i), 0.25, 9.7 + 1.3 * sin(i * 18 + t * 0.85))
-        mist.material.opacity = 0.18 + 0.07 * sin(t + i * 7)
-      })
-    }
-  }
-  w.frames.push((t) => (time.value = t))
-}
+export { atmosphere, ocean } from './environment'
 // Instanced, time-addressable particle fields.
 export function particles(
   w: World,
@@ -162,39 +18,42 @@ export function particles(
   color: number,
   fn: (j: number, t: number, o: T.Object3D) => void,
   parent: T.Object3D = w.scene,
-  fine = false,
+  snow = false,
 ) {
   const m = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1),
-    new T.MeshBasicMaterial({ color, transparent: fine, depthWrite: !fine }),
+    new T.PlaneGeometry(),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        tint: { value: new T.Color(color).multiplyScalar(snow ? 1.28 : 5.4) },
+        sprite: { value: film(snow ? 'smoke' : 'ember') },
+        size: { value: snow ? 2.8 : 6.9 },
+      },
+      vertexShader: `
+      varying vec2 tex; varying float opacity;
+      uniform float size;
+      void main(){
+        vec4 mv=modelViewMatrix*instanceMatrix[3];
+        float r=length((modelViewMatrix*instanceMatrix[0]).xyz);
+        float fade=smoothstep(.45,2.52,-mv.z);
+        mv.xy+=position.xy*min(size*r,-.0094*mv.z)*fade;
+        opacity=fade*(.77+.22*sin(float(gl_InstanceID)*23.018));
+        tex=uv;
+        gl_Position=projectionMatrix*mv;
+      }`,
+      fragmentShader: `
+      uniform sampler2D sprite; uniform vec3 tint;
+      varying vec2 tex; varying float opacity;
+      void main(){
+        gl_FragColor=vec4(tint,opacity*texture2D(sprite,tex).a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    }),
     count,
   )
-  // Windblown snow and embers fade near the lens. Limit angular size as well
-  // so an off-axis flake just outside the fade cannot fill the foreground.
-  if (fine)
-    m.material.onBeforeCompile = (shader) => {
-      shader.vertexShader =
-        'varying float visibility;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `
-      #include <begin_vertex>
-      vec3 centerView = (modelViewMatrix * instanceMatrix[3]).xyz;
-      float radius=length((modelViewMatrix * instanceMatrix[0]).xyz);
-      visibility=smoothstep(.35,2.5,length(centerView));
-      transformed *= visibility*clamp(-.0036*centerView.z/max(radius,.00001),0.,1.);
-    `,
-        )
-      shader.fragmentShader =
-        'varying float visibility;\n' +
-        shader.fragmentShader.replace(
-          '#include <color_fragment>',
-          `
-      #include <color_fragment>
-      diffuseColor.a*=visibility;
-    `,
-        )
-    }
+  m.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const o = new T.Object3D()
   w.fields.push(m)
   m.userData.capacity = count
@@ -210,21 +69,10 @@ export function particles(
   })
   return m
 }
-const haloTexture = (() => {
-  const data = new Uint8Array(64 * 64 * 4)
-  for (let j = 0; j < 4096; j++) {
-    const r = Math.hypot((j % 64) - 31.5, Math.floor(j / 64) - 31.5) / 32
-    data.set([255, 255, 255, 255 * clamp(1 - r * r) ** 8], j * 4)
-  }
-  const tex = new T.DataTexture(data, 64, 64)
-  tex.magFilter = tex.minFilter = T.LinearFilter
-  tex.needsUpdate = true
-  return tex
-})()
 export function halo(parent: T.Object3D, size: number, y: number, color = 0xff7516) {
   const sprite = new T.Sprite(
     new T.SpriteMaterial({
-      map: haloTexture,
+      map: film('flare'),
       blending: T.AdditiveBlending,
       color,
       depthWrite: false,
@@ -237,44 +85,9 @@ export function halo(parent: T.Object3D, size: number, y: number, color = 0xff75
   parent.add(sprite)
   return sprite
 }
-// A seeded, multi-octave density field gives each rotating layer a feathered edge.
-const billowMap = (() => {
-  const rng = random(217)
-  const density = new Float32Array(128 * 128)
-  for (const cells of [4, 8, 16, 32, 64]) {
-    const stride = cells + 1
-    const field = Float32Array.from({ length: stride * stride }, () => rng() - 0.5)
-    for (let i = 0; i < density.length; i++) {
-      const x = ((i % 128) * cells) / 128,
-        y = (Math.floor(i / 128) * cells) / 128
-      const a = Math.floor(x) + Math.floor(y) * stride
-      const u = x % 1,
-        v = y % 1
-      density[i] +=
-        ((field[a] * (1 - u) + field[a + 1] * u) * (1 - v) +
-          (field[a + stride] * (1 - u) + field[a + stride + 1] * u) * v) *
-        Math.sqrt(4 / cells)
-    }
-  }
-  const bytes = new Uint8Array(density.length * 4)
-  for (let i = 0; i < density.length; i++) {
-    const x = ((i % 128) - 63.5) / 64,
-      y = (Math.floor(i / 128) - 63.5) / 64
-    const r = Math.hypot(x, y)
-    const a = clamp((0.92 - r + density[i] * 0.36) * 1.7) * clamp(4 * (1 - r))
-    const c = 255 * clamp(0.88 + 0.21 * density[i])
-    bytes.set([c, c, c, 255 * a * clamp(0.87 + density[i] * 0.56)], 4 * i)
-  }
-  const tex = new T.DataTexture(bytes, 128, 128)
-  tex.magFilter = T.LinearFilter
-  tex.minFilter = T.LinearMipmapLinearFilter
-  tex.generateMipmaps = true
-  tex.needsUpdate = true
-  return tex
-})()
 export function puff(parent: T.Object3D, color: number) {
   const sprite = new T.Sprite(
-    new T.SpriteMaterial({ map: billowMap, transparent: true, depthWrite: false, color }),
+    new T.SpriteMaterial({ map: film('smoke'), transparent: true, depthWrite: false, color }),
   )
   parent.add(sprite)
   return sprite
@@ -287,39 +100,44 @@ function windSmoke(w: World, g: T.Group, start: number, fire: boolean) {
     depthWrite: false,
     uniforms: {
       clock,
-      map: { value: billowMap },
+      map: { value: film('smoke') },
       start: { value: start },
       winter: { value: Number(w.index === 1) },
       fire: { value: Number(fire) },
       dawn: { value: Number(w.index === 0) },
     },
-    vertexShader: `uniform float clock,dawn;
- varying vec2 sampleUV; varying float u,seed;
+    vertexShader: `uniform float clock,dawn,winter;
+ varying vec2 sampleUV; varying float u,seed,visibility;
  void main(){
- seed=float(gl_InstanceID);u=fract(seed/19.+clock*.082);
- float size=(1.7+u*(6.8-2.2*dawn))*(1.+.14*sin(seed*14.));
- float drift=(6.+4.*dawn)*u*u+u*1.33;
- vec3 center=vec3(drift+sin(seed*11.+u*6.)*size*.16,11.*u+.65,cos(seed*35.)*size*.19);
+ seed=float(gl_InstanceID);u=fract(seed/29.+clock*.082);
+ float size=(2.14+u*(7.85-2.9*dawn))*(1.+.14*sin(seed*14.));
+ float drift=(winter>.5?-1.:1.)*((6.+4.*dawn)*u*u+u*1.33);
+ vec3 center=vec3(drift+sin(seed*11.+u*6.)*size*.16,12.83*u+.65,cos(seed*35.)*size*.19);
  vec4 mv=modelViewMatrix*vec4(center,1.);
  float a=seed*2.4+u*1.8;
- mv.xy+=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy*size*length(modelMatrix[0].xyz);
+ // Let the camera pass through a wind column. A billboard wider than
+ // the lens would otherwise turn an entire shot opaque in a single frame.
+ float span=size*length(modelMatrix[0].xyz);
+ visibility=smoothstep(.76,1.72,-mv.z/span);
+ mv.xy+=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy*span;
  gl_Position=projectionMatrix*mv;sampleUV=uv;
  }`,
     fragmentShader: `uniform sampler2D map; uniform float clock,start,winter,fire,dawn;
- varying vec2 sampleUV;varying float u,seed;
+ varying vec2 sampleUV;varying float u,seed,visibility;
  void main(){
  vec4 f=texture2D(map,sampleUV);
- vec3 c=mix(vec3(.022,.021,.025),vec3(.062,.079,.115),winter);
- c=mix(c,mix(vec3(.37,.38,.41),vec3(.68,.39,.2),dawn),u*u*(.38+.25*cos(seed*4.)));
+ vec3 c=mix(vec3(.009,.011,.013),vec3(.062,.079,.115),winter);
+ c=mix(c,mix(vec3(.32,.36,.39),vec3(.38,.356,.34),dawn),u*u*(.38+.25*cos(seed*4.)));
  c+=vec3(1.1,.21,.034)*fire*exp(-u*12.);
- float alpha=clamp((clock-start-u*12.)*2.,0.,1.)*min(1.,(1.-u)*2.4)*(.91-.29*u);
- gl_FragColor=vec4(c*f.rgb,alpha*f.a);
+ float alpha=clamp((clock-start-u*12.)*2.,0.,1.)*min(1.,(1.-u)*2.4)*(.92-.17*u);
+ gl_FragColor=vec4(c*f.rgb,alpha*f.a*visibility);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`,
   })
-  const smoke = new T.InstancedMesh(new T.PlaneGeometry(), shader, 19)
+  const smoke = new T.InstancedMesh(new T.PlaneGeometry(), shader, 29)
   smoke.frustumCulled = false
+  smoke.renderOrder = 1
   g.add(smoke)
   w.frames.push((t) => {
     clock.value = t
@@ -350,6 +168,7 @@ function flames(w: World, g: T.Group, start: number) {
     })
     const f = mesh(g, new T.PlaneGeometry(), mat, (j - 1) * 0.57, 1.55, sin(j * 4) * 0.48)
     f.frustumCulled = false
+    f.renderOrder = 2
     w.frames.push((t) => {
       clock.value = t
       f.visible = t >= start
@@ -383,9 +202,10 @@ export function plume(
       o.scale.setScalar(0.036 * clamp(t - start))
     },
     g,
-    true,
+    false,
   )
   const flame = halo(g, 9, 1.3)
+  flame.renderOrder = 3
   w.frames.push(
     (t) =>
       (flame.material.opacity =
@@ -396,6 +216,86 @@ export function plume(
   g.add(lamp)
   w.frames.push((t) => (lamp.intensity = s * s * clamp((t - start) * 3) * (54 + 11 * sin(t * 24))))
 }
+// A layered ballistic spray. A short dense core gives way to divergent ribbons,
+// isolated droplets and then a low wind-blown cloud, all in the same draw.
+export function eruption(parent: T.Object3D) {
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      phase: { value: 0 },
+      spray: { value: film('spray') },
+      mist: { value: film('smoke') },
+      water: { value: 1 },
+      tint: { value: new T.Color(0xe4f5fc) },
+    },
+    vertexShader: `
+      varying vec2 tex;varying float alpha,streak,shade,aboveBase;
+      uniform float phase, water;
+      float hash(float n){return fract(sin(n*9.773+5.83)*3259.238);}
+      void main(){
+        float id=float(gl_InstanceID);
+        // Land bursts use dust and mist only. Skip the drop IDs entirely.
+        if(water<.5 && id>=19.)id+=159.;
+        float a=id*2.39996, rand=hash(id), radius=hash(id+74.);
+        float height=mix(1.17,3.58,1.-radius)*(.65+rand*.61);
+        float u=clamp(phase*(1.+radius*.86)-rand*.07,.0,1.);
+        float plume=sin(u*3.14159);
+        float width=(.4+1.2*radius)*u;
+        float reach=width*1.49;
+        float drop=step(19.,id);
+        float vapor=step(178.,id);
+        streak=(1.-drop)*water;
+        vec3 loc=vec3(cos(a)*reach,plume*height*(.71+drop*.35),sin(a)*reach);
+        loc.y*=mix(.95,.59,vapor);
+        loc.y+=vapor*(rand-.5)*plume;
+        loc.xz*=mix(.61,1.38,drop);
+        loc.xz*=mix(1.,.48,vapor);
+        loc.x+=.59*u*u;
+        vec4 mv=modelViewMatrix*vec4(loc,1.);
+        float scale=length(modelMatrix[0].xyz);
+        float tilt=.21*radius*cos(a)*(1.-vapor)+vapor*(a+u);
+        vec2 size=vec2(.42+.47*rand,1.3+height*.6);
+        size=mix(size,vec2(.016,.083)*(.26+1.15*rand),drop);
+        size=mix(size,vec2(.92+u*1.22),vapor);
+        size=mix(size,vec2(1.+.87*u,1.24+u)*(.51+.81*radius),1.-water);
+        if(streak>.5){
+          // Pin the root of every jet to the impact point. At the top the
+          // jet blossoms into mist, with detached drops above it.
+          vec4 foot=modelViewMatrix*vec4(loc.x*.27,-.06,loc.z*.27,1.);
+          mv=mix(foot,mv,uv.y*1.45);
+          mv.x+=scale*position.x*size.x*(.76+.49*uv.y)*min(1.,3.*plume);
+        }else{
+          mv.xy+=mat2(cos(tilt),-sin(tilt),sin(tilt),cos(tilt))*position.xy*size*scale*min(1.,plume*3.);
+        }
+        tex=uv;
+        alpha=(.44+.57*rand)*min(1.,plume*1.93)*(1.-.46*vapor)*smoothstep(.27,2.,-mv.z);
+        if(water<.5)alpha*=.9+.76*plume;
+        // Fade the foot of each tilted vapor sheet into the spray. Its
+        // lower edge can otherwise slice a straight line into a swell.
+        aboveBase=dot(mv.xyz-modelViewMatrix[3].xyz,viewMatrix[1].xyz)/scale;
+        shade=.51+.51*rand+.13*plume;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 tint;
+      uniform sampler2D spray,mist;
+      varying vec2 tex;varying float alpha,streak,shade,aboveBase;
+      void main(){
+        vec4 f=streak>.5?texture2D(spray,tex):texture2D(mist,tex);
+        float edge=mix(smoothstep(-.045,.28,aboveBase),1.,streak);
+        gl_FragColor=vec4(f.rgb*tint*shade,f.a*alpha*edge);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  const burst = new T.InstancedMesh(new T.PlaneGeometry(), material, 204)
+  burst.frustumCulled = false
+  burst.visible = false
+  parent.add(burst)
+  return burst
+}
+
 export function splash(
   w: World,
   x: number,
@@ -405,25 +305,34 @@ export function splash(
   period = 8,
   parent: T.Object3D = w.scene,
 ) {
-  const cue = w.cue('blast', group(parent, x, 0, z), period, -delay)
-  particles(
-    w,
-    115,
-    0xbfd5dd,
-    (j, t, o) => {
-      const u = t < delay ? -1 : age(t, cue) / 2
-      const a = sin(j * 543) * 0.5 + 0.5
-      o.position.set(
-        x + size * cos(j) * a * u * 1.5,
-        size * Math.max(0, (3 - a * 2) * u * 4 * (1 - u)),
-        z + size * sin(j) * u * a * 1.5,
-      )
-      const r = u > 0 && u < 1 ? size * (1 - u) * (0.041 + 0.034 * sin(j * 93)) : 0
-      o.scale.set(r, r * 2.14, r)
-    },
-    parent,
+  const origin = group(parent, x, 0, z)
+  const cue = w.cue('blast', origin, period, -delay)
+  const spray = eruption(origin)
+  const foam = mesh(
+    origin,
+    new T.PlaneGeometry(),
+    new T.MeshBasicMaterial({
+      map: film('foam'),
+      transparent: true,
+      depthWrite: false,
+      color: 0xe3f4f8,
+    }),
+    0,
+    0.114,
+    0,
   )
+  foam.rotation.x = -pi / 2
+  spray.scale.setScalar(size)
+  w.frames.push((t) => {
+    const u = t < delay ? -1 : age(t, cue) / 2.28
+    spray.material.uniforms.phase.value = u
+    spray.visible = u > 0 && u < 1
+    foam.visible = u > 0 && u < 1.39
+    foam.scale.setScalar(size * (1 + u * 3.4))
+    foam.material.opacity = clamp(1.2 - u)
+  })
 }
+
 export function tracer(
   w: World,
   from: Point,
@@ -432,25 +341,135 @@ export function tracer(
   offset: number,
   parent: T.Object3D = w.scene,
 ) {
-  const m = mesh(
-    parent,
-    new T.BoxGeometry(0.045, 0.045, 1.35),
-    new T.MeshBasicMaterial({ color: 0xffbb58 }),
-  )
   const a = v(...from),
     b = v(...to)
-  m.position.copy(a)
-  m.lookAt(b)
-  m.material.color.multiplyScalar(4)
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: {
+      path: { value: b.clone().sub(a).normalize() },
+      width: { value: w.index === 2 ? 0.23 : 0.114 },
+    },
+    vertexShader: `
+      uniform vec3 path;
+      uniform float width;
+      varying vec2 tex;
+      void main(){
+        vec4 mv=modelViewMatrix*vec4(0.,0.,0.,1.);
+        vec3 forward=mat3(modelViewMatrix)*path;
+        vec2 side=normalize(vec2(-forward.y,forward.x)+.00001);
+        mv.xyz+=forward*position.y*width*14.;
+        mv.xy+=side*position.x*width*(1.+max(.0,-mv.z)*.018);
+        tex=uv;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader: `
+      varying vec2 tex;
+      void main(){
+        float d=abs(tex.x*2.-1.);
+        float hot=exp(-11.*d);
+        float falloff=sin(tex.y*3.14159)*(.37+.63*tex.y);
+        gl_FragColor=vec4(mix(vec3(3.6,.67,.08),vec3(10.,7.,2.),hot),falloff*(exp(-4.*d)+hot));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  const m = mesh(parent, new T.PlaneGeometry(), mat)
   const flash = halo(parent, 2, 0, 0xffdf8e)
   flash.position.copy(a)
+  flash.material.map = film('blast')
   const cue = w.cue('gun', flash, period, offset)
   w.frames.push((t) => {
     const u = age(t, cue)
     m.visible = u < 0.48
     flash.visible = u < 0.14
-    flash.scale.setScalar(1.85 + sin(80 * u) * 0.54)
+    flash.scale.setScalar(2.24 + sin(80 * u) * 0.76)
     m.position.lerpVectors(a, b, clamp(u / 0.48))
     m.position.y += sin((u / 0.48) * pi) * 0.68
+    mat.uniforms.path.value.subVectors(b, a)
+    mat.uniforms.path.value.y += cos((u / 0.48) * pi) * 0.68 * pi
+    mat.uniforms.path.value.normalize()
   })
+}
+
+// Keep all the charcoal lobes in one instanced draw and render a brief hot
+// diffraction pattern through the center. Each burst still owns its audio cue.
+export function flak(w: World) {
+  const cells = 24,
+    layers = 7
+  const field = new T.InstancedMesh(
+    new T.PlaneGeometry(),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { smoke: { value: film('smoke') }, flash: { value: film('blast') } },
+      vertexShader: `
+      varying vec2 tex; varying float opacity,hot;
+      void main(){
+        vec4 p=viewMatrix*instanceMatrix[3];
+        mat2 basis=mat2(instanceMatrix[0].xy,instanceMatrix[1].xy);
+        p.xy+=basis*position.xy;
+        gl_Position=projectionMatrix*p;
+        tex=uv;opacity=instanceMatrix[2].z;hot=instanceMatrix[2].x;
+      }`,
+      fragmentShader: `
+      varying vec2 tex; varying float opacity,hot;
+      uniform sampler2D smoke,flash;
+      void main(){
+        vec4 density=hot>.5?texture2D(flash,tex):texture2D(smoke,tex);
+        vec3 c=hot>.5?mix(vec3(4.7,.38,.042),vec3(12.,8.,2.6),density.a):vec3(.032,.034,.042)*(.3+1.25*density.r);
+        gl_FragColor=vec4(c,clamp(opacity*density.a,0.,1.));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    }),
+    cells * layers,
+  )
+  field.frustumCulled = false
+  field.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  w.scene.add(field)
+  const matrix = new T.Matrix4()
+  for (let i = 0; i < cells; i++) {
+    const x = w.rand() * 116 - 61,
+      z = w.rand() * 107 - 79,
+      y = w.rand() * 24 + 14
+    const cloud = group(w.scene, x, y, z)
+    const cue = w.cue('flak', cloud, 1 / 0.15, (i * 0.347) / 0.15)
+    w.frames.push((t) => {
+      const u = age(t, cue) * 0.15
+      cloud.position.set(x + u * u * 3, y + u * 4, z)
+      const growth = (0.85 + (i % 3) * 0.34) * (0.37 + clamp(u * 6) * 0.66 + u * 0.49)
+      for (let k = 0; k < layers; k++) {
+        const hot = k === layers - 1,
+          angle = k * 2.38 + i * 11.6
+        const spread = hot ? 0 : growth * (0.52 + 0.71 * sin(i + k * 33))
+        const size = hot ? 8.1 : (2.38 + 1.35 * cos(k * 8.7)) * growth
+        const a = angle + u * 1.42,
+          c = cos(a) * size,
+          s = sin(a) * size
+        const opacity = hot ? clamp(1 - u * 10.3) * 1.86 : 0.93 * clamp(22 * u) * clamp(1.8 - 1.8 * u)
+        matrix.set(
+          c,
+          -s,
+          hot ? 1 : 0,
+          cloud.position.x + spread * cos(angle),
+          s,
+          c,
+          0,
+          cloud.position.y + spread * sin(angle),
+          0,
+          0,
+          opacity,
+          z + spread * sin(k),
+          0,
+          0,
+          0,
+          1,
+        )
+        field.setMatrixAt(i * layers + k, matrix)
+      }
+    })
+  }
+  w.after.push(() => (field.instanceMatrix.needsUpdate = true))
 }

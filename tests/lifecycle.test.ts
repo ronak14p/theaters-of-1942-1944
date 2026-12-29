@@ -226,3 +226,26 @@ it('starts each distant cannon envelope at full gain on its delayed source onset
   }
   sound.dispose()
 })
+
+it('accepts a single WebGL restore event and withdraws recovery on a permanent page exit', () => {
+  const page = new EventTarget()
+  vi.stubGlobal('window', page)
+  vi.stubGlobal('requestAnimationFrame', () => 1)
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  for (const leave of [false, true]) {
+    const canvas = new EventTarget()
+    const restore = vi.fn(),
+      release = vi.fn()
+    const dispose = startLoop(canvas, vi.fn(), release, vi.fn(), restore)
+    const loss = new Event('webglcontextlost', { cancelable: true })
+    canvas.dispatchEvent(loss)
+    expect(loss.defaultPrevented).toBe(true)
+    expect(release).toHaveBeenCalledOnce()
+    if (leave) page.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: false }))
+    canvas.dispatchEvent(new Event('webglcontextrestored'))
+    canvas.dispatchEvent(new Event('webglcontextrestored'))
+    expect(restore).toHaveBeenCalledTimes(leave ? 0 : 1)
+    dispose()
+    expect(release).toHaveBeenCalledOnce()
+  }
+})

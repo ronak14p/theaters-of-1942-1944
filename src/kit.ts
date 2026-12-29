@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { Cue } from './events'
-import { Point } from './story'
+import type { Point } from './story'
+import { paint, type Finish, type Insignia } from './textures'
 export const pi = Math.PI,
   sin = Math.sin,
   cos = Math.cos
@@ -27,53 +28,18 @@ export function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   return g
 }
 // Bake rigid parts in local space. Only articulated joints need their own draw calls.
-type Batch = { normal: number[]; pos: number[]; color: number[] }
+type Batch = { normal: number[]; pos: number[]; color: number[]; uv: number[] }
 const batches = new WeakMap<T.Object3D, Batch>()
-function finish(roughness: number, metalness: number) {
-  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness, side: T.DoubleSide })
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      'varying vec3 weather;\n' +
-      shader.vertexShader.replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
- vec4 wp=vec4(transformed,1.);
- #ifdef USE_INSTANCING
- wp=instanceMatrix*wp;
- #endif
- weather=(modelMatrix*wp).xyz;`,
-      )
-    shader.fragmentShader =
-      'varying vec3 weather;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
- vec3 patchPos=floor(weather*29.);
- float grain=fract(dot(fract(patchPos*.1031),fract(patchPos.yzx*.143)*37.));
- diffuseColor.rgb*=.93+.11*grain+.055*sin(weather.y*5.+sin(weather.z*7.)+weather.x*4.);`,
-      )
-  }
-  return m
-}
-const finishes = {
-  cloth: finish(0.98, 0),
-  steel: finish(0.57, 0.24),
-  wet: finish(0.32, 0.28),
-  stone: finish(0.89, 0.02),
+export function finish(g: T.Object3D, material: Finish, design?: Insignia) {
+  g.userData.insignia = design
+  g.userData.finish = material
+  return g
 }
 const normalMatrix = new T.Matrix3()
-const dome = new T.SphereGeometry(1, 14, 7, 0, 2 * pi, 0, pi * 0.55).toNonIndexed()
-const sleeve = new T.CylinderGeometry(1, 0.79, 1, 8).toNonIndexed()
-export function helmet(g: T.Object3D, c: number, x: number, y: number, z: number, r: number, h: number) {
-  part(g, dome, c, x, y, z, r, h, r)
-}
-export function limb(g: T.Object3D, c: number, y: number, r: number, h: number) {
-  part(g, sleeve, c, 0, y, 0, r, h, r)
-}
 const temp = new T.Vector3(),
   matrix = new T.Matrix4(),
   rgb = new T.Color()
-function part(
+export function part(
   g: T.Object3D,
   geo: T.BufferGeometry,
   c: number,
@@ -87,9 +53,10 @@ function part(
   ry = 0,
   rz = 0,
 ) {
+  if (g.userData.copy) return
   let b = batches.get(g)
   if (!b) {
-    b = { normal: [], pos: [], color: [] }
+    b = { normal: [], pos: [], color: [], uv: [] }
     batches.set(g, b)
   }
   matrix
@@ -99,11 +66,24 @@ function part(
   const a = geo.attributes.position
   normalMatrix.getNormalMatrix(matrix)
   rgb.setHex(c)
-  for (let i = 0; i < a.count; i++) {
-    temp.fromBufferAttribute(a, i).applyMatrix4(matrix)
-    b.pos.push(temp.x, temp.y, temp.z)
-    temp.fromBufferAttribute(geo.attributes.normal, i).applyNormalMatrix(normalMatrix)
+  const count = geo.index?.count ?? a.count
+  // Planar projection per triangle keeps grain density in physical units on
+  // extrusions, cylinders and lofts, regardless of subdivision or part scale.
+  let axis = 0
+  for (let i = 0; i < count; i++) {
+    const k = geo.index?.getX(i) ?? i
+    temp.fromBufferAttribute(geo.attributes.normal, k).applyNormalMatrix(normalMatrix)
     b.normal.push(temp.x, temp.y, temp.z)
+    if (i % 3 === 0) {
+      const nx = Math.abs(temp.x),
+        ny = Math.abs(temp.y),
+        nz = Math.abs(temp.z)
+      axis = ny >= nx && ny >= nz ? 1 : nx >= nz ? 0 : 2
+    }
+    temp.fromBufferAttribute(a, k).applyMatrix4(matrix)
+    b.pos.push(temp.x, temp.y, temp.z)
+    if (geo.userData.sourceUV) b.uv.push(geo.attributes.uv.getX(k), geo.attributes.uv.getY(k))
+    else b.uv.push(axis === 0 ? temp.z : temp.x, axis === 1 ? temp.z : temp.y)
     b.color.push(rgb.r, rgb.g, rgb.b)
   }
 }
@@ -159,12 +139,17 @@ export function bake(root: T.Object3D) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(b.pos, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(b.color, 3))
+    geo.setAttribute('uv', new T.Float32BufferAttribute(b.uv, 2))
     geo.setAttribute('normal', new T.Float32BufferAttribute(b.normal, 3))
     let parent: T.Object3D | null = g
     while (parent && !parent.userData.finish) parent = parent.parent
-    const mat = finishes[(parent?.userData.finish ?? 'stone') as keyof typeof finishes]
+    const mat = paint(parent?.userData.finish ?? 'stone', g.userData.insignia)
     const m = new T.Mesh(geo, mat)
-    m.castShadow = m.receiveShadow = true
+    // Reject occluded foliage before sampling the cut-out needle atlas.
+    if (mat.alphaTest) m.renderOrder = 1
+    m.userData.baked = true
+    m.castShadow = !g.userData.noShadow
+    m.receiveShadow = true
     g.add(m)
     batches.delete(g)
   })
@@ -184,32 +169,44 @@ export function mesh<G extends T.BufferGeometry, M extends T.Material>(
 }
 // Bake each unique joint only once on the GPU. Keep the skeletons for picking and poses.
 export function instanceParts(w: World) {
-  const sets = new Map<string, T.Mesh[]>()
+  const sets = new Map<string, T.Object3D[]>()
   w.scene.traverse((o) => {
-    if (!(o instanceof T.Mesh) || !o.parent?.userData.instance) return
-    const key = o.parent.userData.instance
+    const key = o.userData.instance
+    if (!key) return
     if (!sets.has(key)) sets.set(key, [])
     sets.get(key)!.push(o)
   })
-  for (const parts of sets.values()) {
-    const first = parts[0]
-    const batch = new T.InstancedMesh(first.geometry, first.material, parts.length)
-    const joints = parts.map((o) => o.parent!)
+  for (const [key, joints] of sets) {
+    const first = joints[0].children.find((o) => o.userData.baked) as T.Mesh | undefined
+    if (!first) continue
+    const batch = new T.InstancedMesh(first.geometry, first.material, joints.length)
     const hidden = new T.Matrix4().makeScale(0, 0, 0)
+    batch.name = key
     batch.userData.joints = joints
-    batch.castShadow = batch.receiveShadow = true
+    batch.renderOrder = first.renderOrder
+    batch.castShadow = first.castShadow
+    batch.receiveShadow = true
     batch.frustumCulled = false
     batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
     w.scene.add(batch)
-    for (const part of parts) {
+    for (const joint of joints) {
+      const part = joint.children.find((o) => o.userData.baked) as T.Mesh | undefined
+      if (!part) continue
       part.removeFromParent()
       if (part !== first) part.geometry.dispose()
     }
     w.sync.push(() => {
-      joints.forEach((j, i) =>
-        batch.setMatrixAt(i, j.parent?.visible === false ? hidden : j.matrixWorld),
-      )
-      batch.instanceMatrix.needsUpdate = true
+      let count = 0
+      joints.forEach((j, i) => {
+        let parent: T.Object3D | null = j
+        while (parent?.visible) parent = parent.parent
+        batch.setMatrixAt(i, parent ? hidden : j.matrixWorld)
+        if (!parent) count = i + 1
+      })
+      // Cull hidden tail instances while retaining the stable pick indices.
+      batch.count = count
+      batch.visible = count > 0
+      batch.instanceMatrix.needsUpdate = count > 0
       batch.boundingSphere = null
     })
   }
@@ -218,16 +215,28 @@ export type Seat = { name: string; slug: string; anchor: T.Object3D; eye: Point;
 export type Unit = { obj: T.Object3D; radius: number; height: number }
 export class World {
   scene = new T.Scene()
+  private prototypes = new Set<string>()
+  // Only the exemplar allocates vertex buffers. Every copy retains its joint,
+  // hierarchy and pick target, including copies hidden by an ancestor.
+  repeat(joint: T.Object3D, key: string) {
+    joint.userData.instance = key
+    joint.userData.copy = this.prototypes.has(key)
+    this.prototypes.add(key)
+    return !joint.userData.copy
+  }
+  wakes: { object: T.Group; length: number; beam: number }[] = []
   sun!: T.DirectionalLight
   sky!: T.Mesh
   lightDirection = v(0, 1, 0)
   cues: Cue[] = []
   seats: Seat[] = []
+  groundHeight?: (x: number, z: number) => number
   soldiers: T.Group[] = []
+  takeCover = new Map<T.Group, (strength: number) => void>()
   tanks: T.Group[] = []
   planes: T.Group[] = []
   fields: T.InstancedMesh[] = []
-  after: (() => void)[] = []
+  after: ((time: number) => void)[] = []
   sync: (() => void)[] = []
   cue(kind: Cue['kind'], source: T.Object3D, period: number, offset: number) {
     const cue = { kind, source, period, offset }
@@ -269,6 +278,8 @@ export class World {
       }
     })
     this.scene.clear()
+    this.scene.environment = null
+    this.groundHeight = undefined
     this.frames.length =
       this.after.length =
       this.sync.length =
@@ -279,11 +290,13 @@ export class World {
       this.planes.length =
       this.soldiers.length =
         0
-    this.units.length = 0
+    this.prototypes.clear()
+    this.takeCover.clear()
+    this.units.length = this.wakes.length = 0
   }
   tick(t: number) {
     for (const f of this.frames) f(t)
-    for (const f of this.after) f()
+    for (const f of this.after) f(t)
     this.pose()
   }
   pose() {
