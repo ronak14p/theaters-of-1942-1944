@@ -7,7 +7,12 @@ import { startLoop } from '../src/lifecycle'
 afterEach(() => vi.unstubAllGlobals())
 
 function audioHarness() {
-  const param = () => ({ value: 0, setTargetAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() })
+  const param = () => ({
+    value: 0,
+    setValueAtTime: vi.fn(),
+    setTargetAtTime: vi.fn(),
+    exponentialRampToValueAtTime: vi.fn(),
+  })
   const makeNode = () => ({
     connect: vi.fn((destination: unknown) => destination),
     disconnect: vi.fn(),
@@ -192,5 +197,32 @@ it('clears delayed shots and an incoming whistle on seek while retaining the bed
   sound.seek()
   for (const n of effects) expect(n.disconnect).toHaveBeenCalledOnce()
   for (const n of nodes.slice(0, earlier)) expect(n.disconnect).not.toHaveBeenCalled()
+  sound.dispose()
+})
+
+it('starts each distant cannon envelope at full gain on its delayed source onset', async () => {
+  const { sound, nodes, ctx } = audioHarness()
+  await sound.enable(1)
+  ctx.mock.instances[0].currentTime = 8
+  const start = nodes.length
+  const distance = 171.5
+  sound.impact(new T.Vector3(0, 0, -distance), new T.PerspectiveCamera(), 'cannon')
+  const effects = nodes.slice(start)
+  const amps = effects.filter((n) => n.gain.exponentialRampToValueAtTime.mock.calls.length)
+  const voices = effects.filter((n) => n.onended)
+  expect(amps).toHaveLength(3)
+  const volume = 1.24 / (1 + distance * 0.028)
+  for (const [i, amp] of amps.entries()) {
+    const onset = 8.5 + [0, 0.018, 0.04][i],
+      peak = volume * [0.87, 0.31, 1][i]
+    expect(voices[i].start).toHaveBeenCalledWith(onset)
+    expect(amp.gain.value).toBe(0)
+    expect(amp.gain.setValueAtTime).toHaveBeenCalledWith(expect.closeTo(peak, 12), onset)
+    expect(amp.gain.setValueAtTime.mock.calls[0][0]).toBeGreaterThan(peak * 0.5)
+    expect(amp.gain.exponentialRampToValueAtTime).toHaveBeenCalledWith(
+      0.00001,
+      onset + [0.18, 1.17, 2.35][i],
+    )
+  }
   sound.dispose()
 })

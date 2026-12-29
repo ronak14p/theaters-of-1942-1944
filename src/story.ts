@@ -7,7 +7,7 @@ export const stories = [
     date: 'June 6, 1944 · 06:30',
     lines: [
       'The first assault waves head for the Normandy bluffs.',
-      'Landing ramps fall under fire from the cliffs.',
+      'Landing ramps fall under fire from the bluffs.',
       'Small groups move inland through the beach obstacles.',
       'Infantry find narrow routes up the bluffs.',
     ],

@@ -79,3 +79,22 @@ export function mount(camera: T.PerspectiveCamera, seat: Seat, yaw: number, pitc
 export function globalSpace(tag: string) {
   return !['BUTTON', 'SELECT', 'INPUT', 'TEXTAREA', 'A'].includes(tag)
 }
+
+// Drawing-buffer changes and device rotation must leave the user's orbit intact.
+export function resizeViewport(
+  camera: T.PerspectiveCamera,
+  renderer: Pick<T.WebGLRenderer, 'setPixelRatio' | 'setSize'>,
+  width: number,
+  height: number,
+  factor: number,
+) {
+  camera.aspect = width / height
+  camera.fov = camera.aspect < 0.9 ? 57 : 46
+  camera.updateProjectionMatrix()
+  renderer.setPixelRatio(factor)
+  renderer.setSize(width, height, false)
+}
+export function followSubject(camera: T.PerspectiveCamera, target: T.Vector3, next: T.Vector3) {
+  camera.position.sub(target).add(next)
+  target.copy(next)
+}

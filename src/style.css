@@ -351,7 +351,8 @@ aside {
   background: #101a1df5;
   border: 1px solid var(--line);
   border-radius: 5px;
-  max-height: calc(100dvh - 310px);
+  max-height: calc(100dvh - 370px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
   overflow: auto;
 }
 #close {
@@ -672,10 +673,19 @@ input {
   border: 1px solid var(--line);
   border-radius: 5px;
 }
+#seat,
 #utility {
   position: absolute;
-  right: var(--gutter);
   top: calc(112px + env(safe-area-inset-top));
+}
+#seat {
+  left: var(--gutter);
+}
+.inspecting #seat {
+  display: none;
+}
+#utility {
+  right: var(--gutter);
   display: flex;
 }
 #quality {
@@ -705,15 +715,7 @@ input {
 .armed canvas {
   cursor: crosshair;
 }
-#seat {
-  position: absolute;
-  bottom: 171px;
-  right: 0;
-}
 @media (max-width: 1050px) {
-  #seat {
-    bottom: 279px;
-  }
   #actions {
     display: grid;
     grid-template-columns: auto auto;
@@ -723,9 +725,11 @@ input {
   }
   aside {
     bottom: 234px;
+    max-height: calc(100dvh - 446px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 }
 @media (max-width: 850px) {
+  #seat,
   #utility {
     top: calc(125px + env(safe-area-inset-top));
   }
@@ -750,9 +754,6 @@ input {
   #camera button svg {
     display: none;
   }
-  #seat {
-    bottom: 151px;
-  }
   #strip {
     height: 77px;
   }
@@ -766,6 +767,7 @@ input {
     display: none;
   }
   aside {
+    max-height: calc(100dvh - 388px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     bottom: 146px;
   }
   aside.focused {
@@ -792,17 +794,51 @@ input {
   }
 }
 @media (max-height: 600px) {
+  #seat,
   #utility {
     top: 65px;
   }
   #actions {
     display: flex;
   }
-  #seat {
-    bottom: 124px;
+  #title {
+    display: none;
   }
-  aside {
+  #info {
+    justify-content: flex-end;
+  }
+  .inspecting #utility {
+    left: var(--gutter);
+    right: auto;
+  }
+  aside,
+  aside.focused {
+    padding: 6px 14px 12px;
     bottom: 124px;
+    max-height: calc(100dvh - 197px - env(safe-area-inset-bottom));
+    width: min(365px, 65vw);
+  }
+  #indexHead {
+    position: sticky;
+    top: -6px;
+    background: #101a1d;
+    z-index: 1;
+  }
+  #details {
+    font-size: 12px;
+  }
+  #details b,
+  #details em {
+    margin: 4px 0;
+  }
+}
+@media (max-height: 820px) {
+  aside.focused #list button[aria-pressed='false'] {
+    display: none;
+  }
+  #back {
+    display: flex;
+    color: var(--gold);
   }
 }
 #reticle {

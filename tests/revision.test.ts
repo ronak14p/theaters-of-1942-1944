@@ -1,26 +1,38 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import * as T from 'three'
 import { createWorld } from '../src/world'
 import { v } from '../src/kit'
 import { Strikes, targetPoint } from '../src/strike'
-import { inspection, clearView, center, solids, mount, globalSpace } from '../src/views'
+import {
+  inspection,
+  clearView,
+  center,
+  solids,
+  mount,
+  globalSpace,
+  resizeViewport,
+  followSubject,
+} from '../src/views'
 import { age, events } from '../src/events'
 
-it('keeps every infantry center outside all three DD hulls at half-second intervals', () => {
-  const w = createWorld(0),
-    point = v(0, 0, 0)
-  expect(w.soldiers).toHaveLength(60)
-  expect(w.tanks).toHaveLength(3)
-  for (let t = 0; t <= 90; t += 0.5) {
-    w.tick(t)
-    for (const tank of w.tanks)
-      for (const man of w.soldiers) {
-        const p = tank.worldToLocal(man.getWorldPosition(point))
-        if (Math.abs(p.x) < 1.75 && Math.abs(p.z) < 3.05) throw Error('Hull intersection at ' + t)
-      }
-  }
-  w.dispose()
-})
+it.each([0, 1])(
+  'keeps every infantry center clear of armor at half-second intervals in theater %i',
+  (scene) => {
+    const w = createWorld(scene),
+      point = v(0, 0, 0)
+    expect(w.soldiers).toHaveLength(scene ? 6 : 60)
+    expect(w.tanks).toHaveLength(scene ? 7 : 3)
+    for (let t = 0; t <= 90; t += 0.5) {
+      w.tick(t)
+      for (const tank of w.tanks)
+        for (const man of w.soldiers) {
+          const p = tank.worldToLocal(man.getWorldPosition(point))
+          if (Math.abs(p.x) < 1.75 && Math.abs(p.z) < 3.05) throw Error('Hull intersection at ' + t)
+        }
+    }
+    w.dispose()
+  },
+)
 it('continues uphill beyond the bluff foot through the final shot', () => {
   const w = createWorld(0)
   for (const t of [80, 88]) {
@@ -156,4 +168,62 @@ it('refuses direct strikes on an instanced infantry target but accepts the sea',
   ray.set(v(14, 6, 32), v(0, -1, 0))
   expect(targetPoint(w, ray)?.y).toBe(0)
   w.dispose()
+})
+
+it('keeps the Bastogne Sherman clear of the foxhole perimeter', () => {
+  const w = createWorld(1)
+  for (let t = 0; t <= 90; t += 0.5) {
+    w.tick(t)
+    expect(w.units[0].obj.position.x).toBeCloseTo(-1)
+  }
+  w.dispose()
+})
+it('maintains at least 35 cm between Omaha soldiers from ramp to crest', () => {
+  const w = createWorld(0)
+  const positions = w.soldiers.map(() => new T.Vector3())
+  let closest = Infinity
+  for (let step = 0; step <= 900; step++) {
+    w.tick(step / 10)
+    w.soldiers.forEach((man, i) => {
+      const a = man.getWorldPosition(positions[i])
+      for (let j = 0; j < i; j++) {
+        const b = positions[j]
+        closest = Math.min(closest, (a.x - b.x) ** 2 + (a.z - b.z) ** 2)
+      }
+    })
+  }
+  expect(Math.sqrt(closest)).toBeGreaterThanOrEqual(0.35)
+  w.dispose()
+}, 15000)
+it('equips only two unarmed Omaha medics with medical satchels', () => {
+  const w = createWorld(0)
+  const medics = w.soldiers.filter((m) => m.userData.role === 'medic')
+  expect(medics).toHaveLength(2)
+  for (const medic of medics) {
+    expect(medic.getObjectByName('medical satchel')).toBeDefined()
+    expect(medic.getObjectByName('weapon')).toBeUndefined()
+  }
+  expect(w.soldiers.filter((m) => m.getObjectByName('weapon'))).toHaveLength(58)
+  w.dispose()
+})
+
+it('preserves a hand-rotated inspector offset on resolution scaling and device rotation', () => {
+  const camera = new T.PerspectiveCamera()
+  const renderer = { setPixelRatio: vi.fn(), setSize: vi.fn() }
+  const target = v(-1, 1, 3),
+    offset = v(-5, 4, 6)
+  camera.position.copy(target).add(offset)
+  camera.lookAt(target)
+  for (const [width, height, ratio] of [
+    [1280, 720, 1],
+    [1280, 720, 0.85],
+    [390, 844, 1.5],
+  ]) {
+    resizeViewport(camera, renderer, width, height, ratio)
+    followSubject(camera, target, target.clone().add(v(0, 0, -1)))
+    expect(camera.position.clone().sub(target)).toEqual(offset)
+    expect(renderer.setPixelRatio).toHaveBeenLastCalledWith(ratio)
+    expect(renderer.setSize).toHaveBeenLastCalledWith(width, height, false)
+    expect(camera.aspect).toEqual(width / height)
+  }
 })

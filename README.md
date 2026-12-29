@@ -1,5 +1,7 @@
 # Theaters of 1942–1944
 
+![Theaters of 1942–1944 — Midway Finale](./public/social-card.png)
+
 An interactive 3D WWII historical battle diorama for the browser. Follow the director, freeze a moment and move among the models, or pick a vehicle to read its field card. The exhibit opens directly into Omaha Beach without an account, backend, audio download or remote asset service.
 
 | Theater | Look for |
@@ -66,7 +68,9 @@ Playback starts paused when reduced motion is requested. Audio requires a delibe
 
 After building, run `npx playwright install chromium` and `npm run capture`. Alternatively set `CHROMIUM_PATH` to an existing Chromium executable. The script starts a temporary loopback server, uses the SwiftShader software renderer, checks controls, layout and browser errors, then closes Chromium and the server.
 
-The generated files are intentionally outside version control. Find `omaha-desktop.png`, `omaha-closeup.png` and `omaha-mobile.png` in `captures/`, plus the same three views with `bastogne` and `midway` prefixes, and `cinema-mode.png` for an unobstructed carrier view. The phase, finale, ride and strike captures cover the rest of the sequence. Set `CAPTURE_SCENE` to a scene slug to split the software-rendering run. Use `npm run capture -- my-directory` to choose another output directory.
+The Midway capture exports a 1200 × 630 social card to `public/social-card.png` using ImageMagick 7 (`magick`) for palette compression. Rebuild after changing the card. The Open Graph and Twitter image paths are relative for subdirectory hosting. For crawlers requiring absolute URLs, prefix both paths with the published site URL.
+
+All other generated screenshots stay outside version control. Find `omaha-desktop.png`, `omaha-closeup.png` and `omaha-mobile.png` in `captures/`, plus the same three views with `bastogne` and `midway` prefixes, and `cinema-mode.png` for an unobstructed carrier view. The phase, finale, ride and strike captures cover the rest of the sequence. Set `CAPTURE_SCENE` to a scene slug to split the software-rendering run. Use `npm run capture -- my-directory` to choose another output directory.
 
 ## How it works
 

@@ -1,6 +1,15 @@
 import './style.css'
 import { pipeline } from './graphics'
-import { center, inspection, owner, solids, mount, globalSpace } from './views'
+import {
+  center,
+  inspection,
+  owner,
+  solids,
+  mount,
+  globalSpace,
+  resizeViewport,
+  followSubject,
+} from './views'
 import { Strikes, targetPoint } from './strike'
 import { startLoop } from './lifecycle'
 import * as T from 'three'
@@ -133,16 +142,8 @@ function run() {
   let focusStart = 0,
     selectedObject: T.Object3D | undefined
   function resize() {
-    camera.aspect = innerWidth / innerHeight
-    camera.fov = camera.aspect < 0.9 ? 57 : 46
-    camera.updateProjectionMatrix()
-    renderer.setPixelRatio(factor)
-    renderer.setSize(innerWidth, innerHeight, false)
+    resizeViewport(camera, renderer, innerWidth, innerHeight, factor)
     graphics.resize()
-    if (state.selected >= 0) {
-      offset = undefined
-      follow = false
-    }
     dirty = true
   }
   resize()
@@ -457,8 +458,7 @@ function run() {
       point.copy(center(obj))
       if (innerWidth <= 680 && !hidden) point.y -= obj.userData.radius * 0.29
       if (follow) {
-        camera.position.add(point.clone().sub(orbit.target))
-        orbit.target.copy(point)
+        followSubject(camera, orbit.target, point)
       } else {
         offset ??= inspection(world, obj, camera.aspect < 0.9)
         const k = reduced ? 1 : 1 - (1 - clamp((now - focusStart) / 720)) ** 3

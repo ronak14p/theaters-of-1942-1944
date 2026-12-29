@@ -91,7 +91,8 @@ export class Sound {
     source.connect(filter).connect(amp).connect(pos).connect(this.out!)
     this.layers.set(source, [filter, amp, pos])
     if (short) {
-      amp.gain.value = level
+      amp.gain.value = 0
+      amp.gain.setValueAtTime(level, now)
       amp.gain.exponentialRampToValueAtTime(0.00001, now + short)
       source.onended = () => this.disconnect(source)
       source.start(now)

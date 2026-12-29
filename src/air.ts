@@ -162,13 +162,39 @@ export function particles(
   color: number,
   fn: (j: number, t: number, o: T.Object3D) => void,
   parent: T.Object3D = w.scene,
-  lit = false,
+  fine = false,
 ) {
   const m = new T.InstancedMesh(
     new T.IcosahedronGeometry(1),
-    lit ? new T.MeshLambertMaterial({ color, flatShading: true }) : new T.MeshBasicMaterial({ color }),
+    new T.MeshBasicMaterial({ color, transparent: fine, depthWrite: !fine }),
     count,
   )
+  // Windblown snow and embers fade near the lens. Limit angular size as well
+  // so an off-axis flake just outside the fade cannot fill the foreground.
+  if (fine)
+    m.material.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        'varying float visibility;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+      #include <begin_vertex>
+      vec3 centerView = (modelViewMatrix * instanceMatrix[3]).xyz;
+      float radius=length((modelViewMatrix * instanceMatrix[0]).xyz);
+      visibility=smoothstep(.35,2.5,length(centerView));
+      transformed *= visibility*clamp(-.0036*centerView.z/max(radius,.00001),0.,1.);
+    `,
+        )
+      shader.fragmentShader =
+        'varying float visibility;\n' +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `
+      #include <color_fragment>
+      diffuseColor.a*=visibility;
+    `,
+        )
+    }
   const o = new T.Object3D()
   w.fields.push(m)
   m.userData.capacity = count
@@ -188,9 +214,10 @@ const haloTexture = (() => {
   const data = new Uint8Array(64 * 64 * 4)
   for (let j = 0; j < 4096; j++) {
     const r = Math.hypot((j % 64) - 31.5, Math.floor(j / 64) - 31.5) / 32
-    data.set([255, 255, 255, 255 * clamp(1 - r) ** 2.8], j * 4)
+    data.set([255, 255, 255, 255 * clamp(1 - r * r) ** 8], j * 4)
   }
   const tex = new T.DataTexture(data, 64, 64)
+  tex.magFilter = tex.minFilter = T.LinearFilter
   tex.needsUpdate = true
   return tex
 })()
@@ -356,6 +383,7 @@ export function plume(
       o.scale.setScalar(0.036 * clamp(t - start))
     },
     g,
+    true,
   )
   const flame = halo(g, 9, 1.3)
   w.frames.push(

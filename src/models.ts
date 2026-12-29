@@ -8,10 +8,17 @@ const dark = 0x242627,
   olive = 0x555b3b,
   edge = 0x81805c,
   steel = 0x434546
-export function infantry(w: World, parent: T.Object3D, seed: number, winter = false, start = 0) {
+export function infantry(
+  w: World,
+  parent: T.Object3D,
+  seed: number,
+  winter = false,
+  start = 0,
+  medic = false,
+) {
   const g = group(parent),
     body = group(g, 0, 0.86, 0)
-  const role = (seed + 4) % 4
+  const role = medic ? 3 : [0, 1, 2, 0][(seed + 4) % 4]
   w.soldiers.push(g)
   g.userData.finish = 'cloth'
   g.userData.role = ['rifle', 'BAR', 'radio', 'medic'][role]
@@ -52,10 +59,6 @@ export function infantry(w: World, parent: T.Object3D, seed: number, winter = fa
     box(body, 0x404430, 0, 0.35, 0.32, 0.4, 0.6, 0.23)
     cyl(body, dark, 0.16, 0.99, 0.34, 0.009, 0.85)
   }
-  if (role === 3) {
-    box(body, 0xe8dfc6, 0, 0.29, 0.343, 0.25, 0.25, 0.03)
-    for (const a of [0, pi / 2]) box(body, 0x953324, 0, 0.29, 0.361, 0.18, 0.057, 0.012, 0, 0, a)
-  }
   box(body, 0x645b41, 0, 0.33, 0.21, 0.38, 0.44, 0.2)
   box(body, 0xada079, 0, 0.42, 0.32, 0.34, 0.15, 0.04)
   cyl(body, 0x94865f, 0, 0.56, 0.23, 0.087, 0.45, 0, pi / 2)
@@ -75,19 +78,28 @@ export function infantry(w: World, parent: T.Object3D, seed: number, winter = fa
     box(arms, cloth, side * 0.245, -0.19, -0.224, 0.136, 0.155, 0.36, 0.23, side * 0.22)
     rock(arms, 0xbe8967, side * 0.193, -0.16, -0.398, 0.087)
   }
-  const rifle = group(arms, 0, -0.11, -0.425)
-  rifle.rotation.set(0.14, -0.64, -0.23)
-  box(rifle, 0x4d3022, 0, 0, 0, 0.063, 0.1, 0.78)
-  box(rifle, dark, 0, 0.052, -0.084, 0.05, 0.05, 1.04)
-  if (role === 1) {
-    box(rifle, dark, 0, -0.09, -0.12, 0.07, 0.24, 0.14)
-    cyl(rifle, dark, 0, 0.06, -0.7, 0.026, 0.63, pi / 2)
+  if (medic) {
+    const bag = group(arms, 0, -0.22, -0.405)
+    bag.name = 'medical satchel'
+    box(bag, 0x636343, 0, 0, 0, 0.38, 0.28, 0.17)
+    box(bag, 0xb4a379, 0, 0.075, -0.093, 0.39, 0.14, 0.025)
+    for (const side of [-1, 1]) box(bag, 0x55432a, side * 0.114, 0.02, -0.11, 0.033, 0.205, 0.017)
+  } else {
+    const rifle = group(arms, 0, -0.11, -0.425)
+    rifle.name = 'weapon'
+    rifle.rotation.set(0.14, -0.64, -0.23)
+    box(rifle, 0x4d3022, 0, 0, 0, 0.063, 0.1, 0.78)
+    box(rifle, dark, 0, 0.052, -0.084, 0.05, 0.05, 1.04)
+    if (role === 1) {
+      box(rifle, dark, 0, -0.09, -0.12, 0.07, 0.24, 0.14)
+      cyl(rifle, dark, 0, 0.06, -0.7, 0.026, 0.63, pi / 2)
+    }
+    cyl(rifle, steel, 0, 0.062, -0.646, 0.017, 0.27, pi / 2)
   }
   let joint = 0
   g.traverse((o) => {
     if (o !== g) o.userData.instance = 'infantry-' + role + '-' + joint++
   })
-  cyl(rifle, steel, 0, 0.062, -0.646, 0.017, 0.27, pi / 2)
   w.frames.push((t) => {
     const moving = clamp((t - start) * 3)
     const relief = winter ? ease((t - 68) / 3) : 0
@@ -320,38 +332,35 @@ export function craft(w: World, x: number, z: number, delay: number) {
   box(ramp, c, 0, 1.09, 0, 3.21, 2.2, 0.14)
   for (let i = -4; i < 5; i++) box(ramp, c2, 0.34 * i, 1.09, 0.09, 0.07, 2.18, 0.04)
   for (let j = 0; j < 12; j++) {
-    const soldier = infantry(w, g, j, false, delay + 2 + Math.floor(j / 3) * 0.72)
+    const medic = j === 10 && (x === -3 || x === 10)
+    const soldier = infantry(w, g, j, false, delay + 2 + Math.floor(j / 3) * 0.72, medic)
     w.tag(soldier, 1, 3, 0.95)
     w.frames.push((t) => {
+      // Stagger the three files, keeping each successive rank at the same pace.
       const row = Math.floor(j / 3),
-        dist =
-          Math.max(0, t - delay - 2 - row * 0.72) * (0.526 + sin(j) * 0.035) + Math.max(0, t - 40) * 0.26
+        file = (j % 3) - 1
+      const dist =
+        Math.max(0, t - delay - 2 - row * 0.72) * (0.526 + sin(file + 1) * 0.028) +
+        Math.max(0, t - 40) * 0.26
       const dz = -4.4 + row * 1.61 - dist
       const u = clamp((-dz - 5.4) / 2.1)
-      let dx = ((j % 3) - 1) * (0.87 + u * (0.72 + 0.038 * j)) + sin(j * 8) * u * 0.62
-      // Fan out around the braced gates, then regroup beyond them.
-      const gate = x === 10 ? 9 : x === -17 ? -16 : x === 24 ? 23 : undefined
-      if (gate !== undefined) {
-        const side = Math.sign(x + dx - gate) || 1
-        const around = clamp((7.5 - Math.abs(zEnd + dz + 7)) / 4)
-        dx += side * Math.max(0, 2.65 - Math.abs(x + dx - gate)) * around
-      }
       const wz = zEnd + dz
-      const draw = x < 0 ? -10 : 12
-      dx = mix(
-        dx,
-        draw -
-          x +
-          ((j % 3) - 1) * 0.98 +
-          sin(j * 8) * 0.41 +
-          (x === -17 ? -0.3 : x === 24 ? 1.65 : x === -31 ? -2.65 : x === -3 ? 2.15 : -1.65),
-        ease((-wz - 9) / 14),
-      )
+      const inland = ease((-wz - 8) / 18)
+      const gate = ease((2 - wz) / 6) * (1 - ease((-wz - 9) / 6))
+      const spacing = mix(0.87 + u * 0.76, 0.86, Math.max(gate, inland))
+      const exit = x === -31 ? -12.85 : x === -17 ? -10 : x === -3 ? -7.15 : x === 10 ? 10.45 : 13.55
+      const detour = x === -17 ? -3 : x === 10 ? 3.05 : x === 24 ? 2.7 : 0
+      let center = mix(x + gate * detour, exit, inland)
+      // Steer the entire file group around a moving hull. Clamping individual
+      // soldiers to its edge would put several men at the same point.
       for (const lane of lanes) {
         const side = Math.sign(x - lane)
         const gap = Math.abs(wz - shermanPath(lane, t).z)
-        dx += side * Math.max(0, 3.03 - side * (x + dx - lane)) * ease((8 - gap) / 3.6)
+        const reserve = x === -31 && lane === -11 ? 2.85 : 0
+        center +=
+          side * Math.max(0, 3.03 + spacing + reserve - side * (center - lane)) * ease((10 - gap) / 5.6)
       }
+      const dx = center - x + file * spacing + u * 0.085 * sin(j * 8)
       soldier.position.set(
         dx,
         0.5 * (1 - u) +

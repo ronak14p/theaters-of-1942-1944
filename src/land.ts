@@ -357,7 +357,7 @@ export function bastogne(w: World) {
   })
   w.frames.push((t) => {
     hero.userData.distance = 6 * ease(t / 62)
-    hero.position.set(-1 - ease(t / 50) * 1.7, -0.09, 3 - hero.userData.distance)
+    hero.position.set(-1, -0.09, 3 - hero.userData.distance)
   })
   const enemy = tank(w, s, true)
   enemy.rotation.y = pi + 0.33
@@ -411,14 +411,21 @@ export function bastogne(w: World) {
     beam.position.set(x, 1, -21)
     w.frames.push((t) => (beam.rotation.z = Math.sign(x) * 0.61 + sin(t * 0.27) * 0.24))
   }
-  particles(w, 3500, 0xe5f5ff, (i, t, o) => {
-    o.position.set(
-      ((i * 34.718 + t * 0.85) % 64) - 32 + sin(i + t),
-      27 - ((i * 0.297 + t * 1.7) % 28),
-      ((i * 26.353) % 61) - 36 + sin(i * 4 + t),
-    )
-    o.scale.setScalar(0.012 + 0.029 * (sin(i * 56) * 0.5 + 0.5))
-  })
+  particles(
+    w,
+    3500,
+    0xe5f5ff,
+    (i, t, o) => {
+      o.position.set(
+        ((i * 34.718 + t * 0.85) % 64) - 32 + sin(i + t),
+        27 - ((i * 0.297 + t * 1.7) % 28),
+        ((i * 26.353) % 61) - 36 + sin(i * 4 + t),
+      )
+      o.scale.setScalar(0.012 + 0.029 * (sin(i * 56) * 0.5 + 0.5))
+    },
+    s,
+    true,
+  )
   const plane = aircraft(w, s, 'cargo')
   plane.scale.setScalar(1.84)
   plane.rotation.y = -pi / 2

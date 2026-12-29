@@ -10,7 +10,12 @@
       property="og:description"
       content="Step inside three interactive WWII dioramas. Ride with a squad, follow a carrier strike, or direct the camera."
     />
-    <meta property="og:image" content="./preview.svg" />
+    <meta property="og:image" content="./social-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Three burning carriers in the Midway diorama" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="./social-card.png" />
     <title>Theaters of 1942–1944 · Interactive Battle Dioramas</title>
   </head>
   <body>
@@ -44,6 +49,7 @@
           <button id="hide" title="Hide UI (H)" aria-label="Hide UI"></button>
         </div>
       </header>
+      <button id="seat" title="Next seat" hidden></button>
       <div id="utility">
         <button id="photo" title="Save a clean PNG" aria-label="Save photo"></button>
         <button id="quality" aria-label="Graphics quality"></button>
@@ -58,7 +64,6 @@
             <p id="caption"></p>
           </section>
           <div id="actions">
-            <button id="seat" title="Next seat" hidden></button>
             <button id="strike" title="Call strike (F)" aria-label="Call strike"></button>
             <button id="inspect" aria-expanded="false"></button>
             <div id="camera">
