@@ -60,6 +60,6 @@ The generated files are intentionally outside version control. Find `omaha-deskt
 - `src/kit.ts` bakes rigid geometry into vertex-colored meshes and keeps moving joints independent. Scene construction uses a seeded generator. The three worlds are cached on first use.
 - `src/models.ts`, `land.ts`, `height.ts` and `pacific.ts` assemble the people, vehicles and landscapes. `src/air.ts` contains the sky and water shaders, glow texture and instanced particle fields.
 - `src/main.ts` joins Three.js, OrbitControls and the HTML interface. `src/audio.ts` builds the Web Audio graph from oscillators, filtered noise, gain envelopes and stereo panners.
-- `tests/story.test.ts` exercises scene transforms, repeatability, camera limits, model cards, playback, switching and audio lifecycle. The Playwright capture runs against the built site.
+- `tests/story.test.ts` exercises scene transforms, repeatability, camera limits, model cards, playback, switching and mobile framing. `tests/lifecycle.test.ts` checks audio headroom, voice cleanup and WebGL shutdown. The Playwright capture runs against the built site.
 
 See [PROMPTS.md](PROMPTS.md) for the remix brief. The project code and generated artwork are provided under the [MIT license](LICENSE). Library dependencies retain their own licenses.

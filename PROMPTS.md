@@ -23,3 +23,9 @@ Synthesize a slow original harmonic pad with filtered oscillators. Layer procedu
 ## 4. Review and iterate
 
 Run Vitest checks for timeline repeatability and finite transforms across all scenes, camera bounds, unit coverage, theater switching and audio teardown. Build a relative-path static site. Use Playwright and SwiftShader to inspect desktop, portrait, close-up and cinema frames. Correct obstructions by adjusting the rail and the timing of the subject together. Check stars, tread detail, the shoreline, sight lines, text contrast and horizontal overflow. Rebuild and repeat the captures.
+
+## 5. Refine atmospheric depth and playback
+
+Shape the smoke columns using seeded, feathered density maps, wind drift and warm upper edges. Replace solid flak with translucent charcoal layers around a brief ignition flash. Blend the surf into the sloping beach with a shallow-water transparency ramp, lace-like foam and low mist. Keep the armor clear of the boats. Reframe Bastogne for the foxhole and gun barrel in portrait. Stage the dive-bombers in staggered rows below the navigation, sample earlier wingtip positions for vapor trails, and tame Pacific sky and water highlights.
+
+Leave headroom at full volume with a soft-knee master compressor. Disconnect finished voices and release shared graphics resources on context loss. Test rendering shutdown and the opening camera positions as well as individual frames.

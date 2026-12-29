@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { World, mesh, v, sin, cos, pi, group, rock, box, glow } from './kit'
+import { World, mesh, v, sin, cos, pi, group, random, glow } from './kit'
 import { clamp, Point } from './story'
 const noise = `
 float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
@@ -51,13 +51,14 @@ export function atmosphere(w: World) {
       depthWrite: false,
       uniforms: {
         clock,
+        pacific: { value: sea ? 1 : 0 },
         dir: { value: i === 0 ? v(-0.81, 0.264, -1).normalize() : dir },
         topColor: { value: new T.Color([0x485679, 0x101d41, 0x0962ae][i]) },
         horizon: { value: new T.Color(haze) },
         cloud: { value: new T.Color([0x847879, 0x415170, 0xfffefa][i]) },
       },
       vertexShader: `varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}`,
-      fragmentShader: `varying vec3 ray;uniform vec3 dir,topColor,horizon,cloud;uniform float clock;
+      fragmentShader: `varying vec3 ray;uniform vec3 dir,topColor,horizon,cloud;uniform float clock,pacific;
   ${noise}
   void main(){
    vec3 d=normalize(ray);float h=max(0.,d.y);
@@ -67,7 +68,9 @@ export function atmosphere(w: World) {
    vec3 c=mix(base,cloud*(.57+fb(p*2.)),smoothstep(.42,.68,a)*smoothstep(.0,.14,h));
    float sun=length(d-dir);
    c+=vec3(1.,.61,.24)*(.46*exp(-sun*3.)+1.4*exp(-sun*11.)+1.8*(1.-smoothstep(.037,.042,sun)));
-   gl_FragColor=vec4(c,1.);
+   // Soft shoulder on the Pacific sky keeps high cloud highlights in gamut.
+   vec3 exposed=min(c,vec3(.62))+.34*(1.-exp(-max(c-.62,vec3(0.))*2.85));
+   gl_FragColor=vec4(mix(c,exposed,pacific),1.);
    #include <colorspace_fragment>
   }`,
     }),
@@ -81,10 +84,12 @@ export function ocean(w: World) {
     size = pacific ? 720 : 300
   const surface = new T.PlaneGeometry(size, size, 240, 240).rotateX(-pi / 2)
   const time = { value: 0 }
-  mesh(
+  const waterMesh = mesh(
     w.scene,
     surface,
     new T.ShaderMaterial({
+      transparent: !pacific,
+      depthWrite: pacific,
       uniforms: {
         time,
         amplitude: { value: pacific ? 0.45 : 0.145 },
@@ -103,19 +108,44 @@ export function ocean(w: World) {
  vec3 eye=cameraPosition-p;float dist=length(eye);vec3 d=normalize(eye);
  vec3 norm=normalize(cross(dFdx(p),dFdy(p)));
  float k=n(p.xz*vec2(.63,1.93)+vec2(-time*.6,time));
- norm=normalize(norm+vec3(0.,0.,.22*(k-.5)));
+ float waves=n(p.xz*.34+vec2(-time*.13,time*.23));
+ vec3 ripple=vec3(.16*(waves-.5),1.,.23*(k-.5));
+ norm=normalize(mix(norm,ripple,mix(.61,.27,beach)));
  vec3 ref=reflect(-d,norm);
  vec3 water=mix(deep,light,clamp(.24+.32*p.y/amplitude+k*.23,.0,.88));
  water=mix(water,fogColor,pow(1.-max(0.,d.y),4.)*.42);
- float foam=smoothstep(1.61,2.1,p.y/amplitude+k*.76);
- foam+=beach*(1.-smoothstep(.0,2.6,abs(p.z-8.-2.*k+sin(time))))*(.25+k);
- water=mix(water,vec3(.93,.97,1.),clamp(foam,0.,1.));
- water+=vec3(1.,.88,.68)*(pow(max(dot(ref,normalize(vec3(-.65,.35,-1.))),0.),90.)+.45*smoothstep(.88,.98,k));
- gl_FragColor=vec4(mix(water,fogColor,1.-exp(-pow(dist*mix(.005,.014,beach),2.))),1.);
+ float foam=smoothstep(1.63,2.29,p.y/amplitude+k*.65)*.75;
+ float alpha=1.;
+ if(beach>.5){
+   // Same planar beach profile as the height field. Fade before the depth test cuts off.
+   float depth=p.y-(9.-p.z)*.095;
+   float edge=depth+.054*(waves-.5);
+   alpha=smoothstep(.0,.16,depth);
+   float lace=fb(p.xz*vec2(1.8,3.7)+vec2(.1,time*.48));
+   float swash=1.-smoothstep(.065,.34,edge+.09*sin(p.x*1.5+time)*lace);
+   foam+=swash*(.32+.57*smoothstep(.31,.67,lace));
+   foam+=.27*(1.-smoothstep(.02,.11,abs(edge-.21-.1*waves)))*lace;
+ }
+ water=mix(water,vec3(.86,.94,.97),clamp(foam,0.,1.));
+ float sun=max(dot(ref,normalize(vec3(-.65,.35,-1.))),0.);
+ float spec=.44*pow(sun,36.)+.13*smoothstep(.72,.98,k)*waves;
+ water+=vec3(1.,.88,.68)*spec*(1.-smoothstep(50.,145.,dist));
+ gl_FragColor=vec4(mix(water,fogColor,1.-exp(-pow(dist*mix(.005,.014,beach),2.))),alpha);
  #include <colorspace_fragment>
  }`,
     }),
   )
+  waterMesh.renderOrder = -2
+  if (!pacific) {
+    for (let i = 0; i < 19; i++) {
+      const mist = puff(w.scene, 0xe9ede3)
+      mist.scale.set(6.7, 1.24, 1)
+      w.frames.push((t) => {
+        mist.position.set((i - 9) * 3.5 + sin(t * 0.55 + i), 0.25, 9.7 + 1.3 * sin(i * 18 + t * 0.85))
+        mist.material.opacity = 0.18 + 0.07 * sin(t + i * 7)
+      })
+    }
+  }
   w.frames.push((t) => (time.value = t))
 }
 // Instanced, time-addressable particle fields.
@@ -170,6 +200,72 @@ export function halo(parent: T.Object3D, size: number, y: number, color = 0xff75
   parent.add(sprite)
   return sprite
 }
+// A seeded, multi-octave density field gives each rotating layer a feathered edge.
+const billowMap = (() => {
+  const rng = random(217)
+  const density = new Float32Array(128 * 128)
+  for (const cells of [4, 8, 16, 32, 64]) {
+    const stride = cells + 1
+    const field = Float32Array.from({ length: stride * stride }, () => rng() - 0.5)
+    for (let i = 0; i < density.length; i++) {
+      const x = ((i % 128) * cells) / 128,
+        y = (Math.floor(i / 128) * cells) / 128
+      const a = Math.floor(x) + Math.floor(y) * stride
+      const u = x % 1,
+        v = y % 1
+      density[i] +=
+        ((field[a] * (1 - u) + field[a + 1] * u) * (1 - v) +
+          (field[a + stride] * (1 - u) + field[a + stride + 1] * u) * v) *
+        Math.sqrt(4 / cells)
+    }
+  }
+  const bytes = new Uint8Array(density.length * 4)
+  for (let i = 0; i < density.length; i++) {
+    const x = ((i % 128) - 63.5) / 64,
+      y = (Math.floor(i / 128) - 63.5) / 64
+    const r = Math.hypot(x, y)
+    const a = clamp((0.92 - r + density[i] * 0.36) * 1.7) * clamp(4 * (1 - r))
+    const c = 255 * clamp(0.88 + 0.21 * density[i])
+    bytes.set([c, c, c, 255 * a * clamp(0.87 + density[i] * 0.56)], 4 * i)
+  }
+  const tex = new T.DataTexture(bytes, 128, 128)
+  tex.magFilter = T.LinearFilter
+  tex.minFilter = T.LinearMipmapLinearFilter
+  tex.generateMipmaps = true
+  tex.needsUpdate = true
+  return tex
+})()
+export function puff(parent: T.Object3D, color: number) {
+  const sprite = new T.Sprite(
+    new T.SpriteMaterial({ map: billowMap, transparent: true, depthWrite: false, color }),
+  )
+  parent.add(sprite)
+  return sprite
+}
+function windSmoke(w: World, g: T.Group, start: number) {
+  const dawn = w.index === 0
+  const shadow = new T.Color(0x201f22)
+  const highlight = new T.Color(dawn ? 0xd6a274 : 0x898889)
+  for (let j = 0; j < 19; j++) {
+    const sprite = puff(g, 0xffffff)
+    w.frames.push((t) => {
+      const u = (j / 19 + t * 0.082) % 1
+      const size = (1.48 + u * (dawn ? 4.6 : 6.8)) * (1 + 0.14 * sin(j * 14))
+      const rise = 11 * u
+      const drift = (dawn ? 10 : 6) * u * u + u * 1.33
+      sprite.position.set(
+        drift + sin(j * 11 + u * 6) * size * 0.16,
+        rise + 0.65,
+        cos(j * 35) * size * 0.19,
+      )
+      sprite.scale.setScalar(size)
+      sprite.material.rotation = j * 2.4 + u * 1.8
+      sprite.material.opacity =
+        clamp((t - start - u * 12) * 2) * clamp((1 - u) * 2.4) * (0.91 - 0.29 * u)
+      sprite.material.color.copy(shadow).lerp(highlight, u * u * (j % 3 ? 0.25 : 0.89))
+    })
+  }
+}
 export function plume(
   w: World,
   x: number,
@@ -182,22 +278,24 @@ export function plume(
 ) {
   const g = group(parent, x, y, z)
   g.scale.setScalar(s)
-  for (let k = 0; k < 2; k++) {
-    particles(
-      w,
-      21,
-      k ? 0x494244 : 0x29292b,
-      (j, t, o) => {
-        const u = (t * 0.078 + j / 21 + k * 0.043) % 1
-        const r = (0.36 + u * 2.6) * clamp(5 - u * 5) * clamp((t - start - u * 12) * 2)
-        o.position.set(6 * u * u + sin(j * 65 + k) * r * 0.58, 12 * u, sin(j * 12 + k) * r * 0.55)
-        o.rotation.set(u, j, u * 4)
-        o.scale.setScalar(r)
-      },
-      g,
-      true,
-    )
-  }
+  if (w.index !== 1) windSmoke(w, g, start)
+  else
+    for (let k = 0; k < 2; k++) {
+      particles(
+        w,
+        21,
+        k ? 0x494244 : 0x29292b,
+        (j, t, o) => {
+          const u = (t * 0.078 + j / 21 + k * 0.043) % 1
+          const r = (0.36 + u * 2.6) * clamp(5 - u * 5) * clamp((t - start - u * 12) * 2)
+          o.position.set(6 * u * u + sin(j * 65 + k) * r * 0.58, 12 * u, sin(j * 12 + k) * r * 0.55)
+          o.rotation.set(u, j, u * 4)
+          o.scale.setScalar(r)
+        },
+        g,
+        true,
+      )
+    }
   if (!fire) return
   for (let k = 0; k < 2; k++) {
     particles(

@@ -153,6 +153,32 @@ export class World {
     obj.userData.height = height
     this.units[id] ??= { obj, radius, height }
   }
+  // Worlds share a few static materials and textures. Release them once per cache.
+  dispose(released = new Set<object>()) {
+    function free(resource: { dispose: () => void }) {
+      if (released.has(resource)) return
+      released.add(resource)
+      resource.dispose()
+    }
+    this.scene.traverse((obj) => {
+      if (obj instanceof T.DirectionalLight) free(obj.shadow)
+      if (obj instanceof T.InstancedMesh) free(obj)
+      if (!(obj instanceof T.Mesh || obj instanceof T.Sprite || obj instanceof T.Line)) return
+      free(obj.geometry)
+      for (const material of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (released.has(material)) continue
+        for (const value of Object.values(material)) if (value instanceof T.Texture) free(value)
+        if (material instanceof T.ShaderMaterial) {
+          for (const { value } of Object.values(material.uniforms))
+            if (value instanceof T.Texture) free(value)
+        }
+        free(material)
+      }
+    })
+    this.scene.clear()
+    this.frames.length = 0
+    this.units.length = 0
+  }
   tick(t: number) {
     for (const f of this.frames) f(t)
   }

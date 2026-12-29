@@ -113,13 +113,13 @@ export function omaha(w: World) {
     plume(w, x + 6, g.position.y + 1, -29, 1.22 + r() * 0.55, false)
   }
   for (const [x, z] of [
-    [-7, 9],
+    [-6.6, 10.5],
     [1.55, 7],
     [8.2, 3],
     [0.1, -3],
-    [-6.7, -5],
+    [-6.7, -12],
     [-13.85, 7],
-    [-8.3, 1],
+    [-14.5, 1],
     [15, 7],
     [13, -6],
     [-22, 9],
@@ -183,7 +183,9 @@ export function omaha(w: World) {
     g.rotation.set(0.09, x === 5 ? 0.17 : -0.27, 0)
     for (const side of [-1, 1]) box(g, 0x656447, 1.61 * side, 1.25, 0, 0.24, 0.21, 5.96)
     w.frames.push((t) => {
-      const z = (x === 5 ? 5 : 10) - 21 * ease(t / 70)
+      // Keep the port-side DD ahead of the bow ramps, even at high tide.
+      const advance = ease(t / 70)
+      const z = x === -11 ? -1 - 15 * advance : (x === 5 ? 5 : 10) - 21 * advance
       g.position.set(x, height(x, z, false), z)
     })
   }

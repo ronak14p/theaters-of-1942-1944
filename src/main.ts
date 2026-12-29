@@ -1,4 +1,5 @@
 import './style.css'
+import { startLoop } from './lifecycle'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { height as heightAt } from './height'
@@ -26,6 +27,8 @@ function icon(id: keyof typeof icons) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[id] + '"/></svg>'
 }
 function run() {
+  const events = new AbortController()
+  const { signal } = events
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
@@ -66,7 +69,7 @@ function run() {
     dirty = true
   }
   resize()
-  window.addEventListener('resize', resize)
+  window.addEventListener('resize', resize, { signal })
   function setDirector(director: boolean) {
     state.director = director
     state.selected = -1
@@ -208,64 +211,72 @@ function run() {
   let x = 0,
     y = 0,
     wasDirector = false
-  canvas.addEventListener('pointerdown', () => (wasDirector = state.director), { capture: true })
-  canvas.addEventListener('pointerdown', (e) => {
-    x = e.clientX
-    y = e.clientY
-  })
-  canvas.addEventListener('pointerup', (e) => {
-    if (Math.hypot(e.clientX - x, e.clientY - y) > 5) return
-    if (hidden) {
-      cinema()
-      if (wasDirector) setDirector(true)
-      return
-    }
-    const ray = new T.Raycaster()
-    ray.setFromCamera(new T.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
-    for (const hit of ray.intersectObjects(world.scene.children, true)) {
-      let o: T.Object3D | null = hit.object
-      while (o && o.userData.unit === undefined) o = o.parent
-      if (o && o.visible) {
-        select(o.userData.unit, o)
-        break
+  canvas.addEventListener('pointerdown', () => (wasDirector = state.director), { capture: true, signal })
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      x = e.clientX
+      y = e.clientY
+    },
+    { signal },
+  )
+  canvas.addEventListener(
+    'pointerup',
+    (e) => {
+      if (Math.hypot(e.clientX - x, e.clientY - y) > 5) return
+      if (hidden) {
+        cinema()
+        if (wasDirector) setDirector(true)
+        return
       }
-    }
-  })
+      const ray = new T.Raycaster()
+      ray.setFromCamera(new T.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
+      for (const hit of ray.intersectObjects(world.scene.children, true)) {
+        let o: T.Object3D | null = hit.object
+        while (o && o.userData.unit === undefined) o = o.parent
+        if (o && o.visible) {
+          select(o.userData.unit, o)
+          break
+        }
+      }
+    },
+    { signal },
+  )
   const keys = new Set<string>()
   const movement = ['w', 'a', 's', 'd', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'q', 'e']
-  window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return
-    const k = e.key.toLowerCase()
-    if (e.target instanceof HTMLInputElement && k.startsWith('arrow')) return
-    if (movement.includes(k)) {
-      keys.add(k)
-      setDirector(false)
-      e.preventDefault()
-      return
-    }
-    if (e.repeat) return
-    if (k === ' ') {
-      e.preventDefault()
-      toggle()
-    }
-    if (k === 'h' || (hidden && k === 'escape')) cinema()
-    else if (k === 'escape') inspector(false)
-    if (k === 'm') void sound()
-    if (k === 'r') {
-      setDirector(true)
-      reset()
-    }
-    if (k === 'c') setDirector(!state.director)
-    if (['1', '2', '3'].includes(k)) change(Number(k) - 1)
-  })
-  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()))
-  window.addEventListener('blur', () => keys.clear())
-  window.addEventListener('pagehide', (e) => {
-    if (!e.persisted) music.dispose()
-  })
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (e.target instanceof HTMLInputElement && k.startsWith('arrow')) return
+      if (movement.includes(k)) {
+        keys.add(k)
+        setDirector(false)
+        e.preventDefault()
+        return
+      }
+      if (e.repeat) return
+      if (k === ' ') {
+        e.preventDefault()
+        toggle()
+      }
+      if (k === 'h' || (hidden && k === 'escape')) cinema()
+      else if (k === 'escape') inspector(false)
+      if (k === 'm') void sound()
+      if (k === 'r') {
+        setDirector(true)
+        reset()
+      }
+      if (k === 'c') setDirector(!state.director)
+      if (['1', '2', '3'].includes(k)) change(Number(k) - 1)
+    },
+    { signal },
+  )
+  window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()), { signal })
+  window.addEventListener('blur', () => keys.clear(), { signal })
   const down = (a: string, b = '') => Number(keys.has(a) || keys.has(b))
   function frame(now: number) {
-    requestAnimationFrame(frame)
     const delta = clamp((now - last) / 1000, 0, 0.25)
     last = now
     if (!playing && !dirty && !keys.size) return
@@ -342,9 +353,26 @@ function run() {
     seek.style.setProperty('--p', (t / 90) * 100 + '%')
   }
   change(0)
-  requestAnimationFrame(frame)
+  const dispose = startLoop(
+    canvas,
+    frame,
+    () => {
+      events.abort()
+      document.querySelectorAll<HTMLElement>('#hud button,#hud input').forEach((el) => {
+        el.onclick = null
+        el.oninput = null
+      })
+      orbit.dispose()
+      music.dispose()
+      const released = new Set<object>()
+      for (const entry of cache.values()) entry.dispose(released)
+      cache.clear()
+      renderer.dispose()
+    },
+    fallback,
+  )
+  import.meta.hot?.dispose(dispose)
 }
 if (canvas.getContext('webgl2', { antialias: true })) {
-  canvas.addEventListener('webglcontextlost', fallback)
   run()
 } else fallback()

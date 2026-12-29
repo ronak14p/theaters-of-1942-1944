@@ -92,6 +92,15 @@ try {
   await page.keyboard.press('h')
   await page.mouse.click(164, 402)
   assert.equal(await page.isVisible('header'), true)
+  // Exercise real renderer teardown with all three scenes cached.
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas').getContext('webgl2')
+    gl.getExtension('WEBGL_lose_context').loseContext()
+  })
+  await page.waitForSelector('main')
+  await page.keyboard.press('2')
+  assert.equal(await page.innerText('#title h1'), 'Omaha Beach')
+  assert.equal(await page.isVisible('canvas'), false)
   const offline = await browser.newPage()
   await offline.addInitScript(() => (HTMLCanvasElement.prototype.getContext = () => null))
   await offline.goto(page.url())

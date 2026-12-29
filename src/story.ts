@@ -238,10 +238,29 @@ export function shot(index: number, t: number, portrait = false) {
   const target = lerpPoint(last[3], lerpPoint(r[1], r[3], ease(u)), blend)
   const eye = lerpPoint(last[2], lerpPoint(r[0], r[2], ease(u)), blend)
   eye[1] += Math.sin(Math.PI * blend) * (index === 2 ? 36 : 9)
+  if (!portrait && index === 2 && p === 0) {
+    const lead = 1 - ease((t - 10) / 12.5)
+    target[1] += 3.75 * lead
+    eye[1] += (10 + 3 * ease(t / 10)) * lead
+    eye[0] += 3 * lead
+    eye[2] += 3 * lead
+  }
+  // In portrait the foxhole and Sherman need a shallower viewing angle as
+  // well as extra distance. Blend out to the shared second shot.
+  if (portrait && index === 1 && p < 2) {
+    const k = p === 0 ? 1 : 1 - blend
+    const u0 = p === 0 ? ease(u) : 1
+    target[0] = mix(target[0], -2.85, k)
+    eye[0] = mix(eye[0], -6.5 - 1.5 * u0, k)
+    eye[2] = mix(eye[2], 19.8 - 0.4 * u0, k)
+  }
   if (portrait && index === 0 && p === 0) {
     target[0] = -3
     target[2] = 8
     target[1] = 2.5
   }
-  return { target, eye: portrait ? lerpPoint(target, eye, index === 2 ? 1.42 : 1.24) : eye }
+  return {
+    target,
+    eye: portrait ? lerpPoint(target, eye, index === 2 ? 1.42 : index === 1 ? 1.38 : 1.24) : eye,
+  }
 }

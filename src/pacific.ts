@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { box, cyl, rock, World, group, pi, sin, cos, mesh } from './kit'
 import { aircraft } from './models'
-import { ocean, particles, plume, splash, tracer } from './air'
+import { halo, ocean, particles, plume, puff, splash, tracer } from './air'
 import { clamp, ease, mix } from './story'
 // Each bomb reaches its carrier-local target at the end of the same dive.
 const impacts = [
@@ -116,6 +116,69 @@ function carrier(w: World, x: number, z: number, hero: boolean) {
   })
   return g
 }
+// Sample the path analytically for both the plane and its wake. This also
+// keeps the vapor attached after a backwards seek or a change in play speed.
+const echelon = [0, -2, -4, 11, -3, -14, -4, -8, -6]
+function flight(p: T.Object3D, j: number, t: number, u: number) {
+  const dive = ease((u - 0.39) / 0.42),
+    up = ease((u - 0.76) / 0.24)
+  const approach = 1 - ease((t - 10) / 9)
+  const spread = 1 - ease(u / 0.66)
+  const offset = echelon[j] * approach * (1 - ease((u - 0.51) / 0.23))
+  const altitude = 45 - approach * (16.2 - sin(j * 2) * 1.8 - (j >= 6 ? 6 : j === 5 ? 2.5 : 0))
+  p.position.set(
+    58 - u * 76 + sin(j * 62) * 9 - approach * spread * 16 + offset * 0.72,
+    altitude - (altitude - 12) * dive + up * (16 + ease((u - 0.9) / 0.075) * 15),
+    53 - u * 71 + (j % 3) * 8 - approach * spread * 20 - offset * 0.7,
+  )
+  p.rotation.set(
+    -0.94 * sin(dive * pi) + 0.78 * up,
+    0.81,
+    0.38 * sin(t * 0.53 + j * 12) + up * 0.88,
+    'YXZ',
+  )
+}
+// Paired, narrowing streamers follow the bank angle at each past wingtip.
+function vapor(w: World, j: number) {
+  const steps = 14
+  const past = new T.Object3D(),
+    vertex = new T.Vector3()
+  const ribbons = [-1, 1].map((side) => {
+    const geo = new T.PlaneGeometry(1, 1, 1, steps)
+    const mat = new T.ShaderMaterial({
+      side: T.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: { strength: { value: 0 } },
+      vertexShader: `varying vec2 coords;void main(){coords=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 coords;uniform float strength;
+    void main(){
+     float fade=coords.y*(1.-smoothstep(.12,.5,abs(coords.x-.5)));
+     gl_FragColor=vec4(.86,.94,1.,strength*fade);
+     #include <colorspace_fragment>
+    }`,
+    })
+    const trail = mesh(w.scene, geo, mat)
+    trail.frustumCulled = false
+    return { trail, side, pos: geo.attributes.position }
+  })
+  return (t: number, u: number) => {
+    const strength = 0.64 * ease((u - 0.29) / 0.22) * (1 - ease((u - 0.8) / 0.16))
+    for (const { trail } of ribbons) trail.material.uniforms.strength.value = strength
+    for (let k = 0; k <= steps; k++) {
+      const age = (k / steps) * 2.8
+      flight(past, j, t - age, Math.max(0, u - age / 40))
+      for (const { side, pos } of ribbons) {
+        for (let edge = 0; edge < 2; edge++) {
+          vertex.set(side * 5.41 + (edge - 0.5) * (0.21 - (0.095 * k) / steps), 0.12, 0.48)
+          vertex.applyQuaternion(past.quaternion).add(past.position)
+          pos.setXYZ(k * 2 + edge, vertex.x, vertex.y, vertex.z)
+        }
+      }
+    }
+    for (const { pos } of ribbons) pos.needsUpdate = true
+  }
+}
 export function midway(w: World) {
   ocean(w)
   const g = carrier(w, 0, -9, true)
@@ -151,24 +214,21 @@ export function midway(w: World) {
     w.tag(p, 1, 14, 0)
     const bomb = group(w.scene)
     rock(bomb, ink, 0, 0, 0, 0.26, 0.27, 0.61)
+    const stream = vapor(w, j)
     w.frames.push((t) => {
       const u = ((t + 68 - j * 3.8) % 40) / 40
-      const dive = ease((u - 0.39) / 0.42),
-        up = ease((u - 0.76) / 0.24)
-      const x = 58 - u * 76 + sin(j * 62) * 9
-      p.position.set(x, 45 - 33 * dive + up * 33, 53 - u * 71 + (j % 3) * 8)
-      p.rotation.set(
-        -0.94 * sin(dive * pi) + 0.78 * up,
-        0.81,
-        0.38 * sin(t * 0.53 + j * 12) + up * 0.88,
-        'YXZ',
-      )
+      flight(p, j, t, u)
+      stream(t, u)
       const b = (u - 0.68) * 10
       bomb.visible = b > 0 && b < 1
       if (bomb.visible) {
         const target = t > 40 && j === 1 ? [3, 7, 13] : t > 40 && j === 4 ? [0, 7, -19] : impacts[j]
         const end = g.localToWorld(new T.Vector3(target[0], target[1], target[2]))
-        bomb.position.set(mix(x, end.x, b), mix(p.position.y, end.y, b * b), mix(p.position.z, end.z, b))
+        bomb.position.set(
+          mix(p.position.x, end.x, b),
+          mix(p.position.y, end.y, b * b),
+          mix(p.position.z, end.z, b),
+        )
         bomb.rotation.x = -1.1
       } else {
         bomb.position.set(0, 0, 0)
@@ -181,25 +241,28 @@ export function midway(w: World) {
       z = w.rand() * 107 - 79,
       y = w.rand() * 24 + 14
     const cloud = group(w.scene, x, y, z)
-    for (let j = 0; j < 7; j++)
-      rock(
-        cloud,
-        j % 2 ? 0x373335 : 0x524946,
-        w.rand() * 2 - 1,
-        w.rand() * 2 - 1,
-        w.rand() * 2 - 1,
-        0.56 + w.rand() * 0.86,
-      )
-    const spark = mesh(
+    const layers = Array.from({ length: 5 }, (_, k) => {
+      const smoke = puff(cloud, k % 2 ? 0x35373b : 0x20232b)
+      smoke.position.set(w.rand() * 1.9 - 0.95, w.rand() * 1.7 - 0.83, w.rand() * 1.9 - 0.95)
+      smoke.scale.setScalar(2.3 + w.rand() * 1.8)
+      return smoke
+    })
+    const ignition = halo(cloud, 7, 0, 0xff661b)
+    const core = mesh(
       cloud,
-      new T.IcosahedronGeometry(1.7),
-      new T.MeshBasicMaterial({ color: 0xffae48 }),
+      new T.IcosahedronGeometry(0.47),
+      new T.MeshBasicMaterial({ color: 0xffbe4d }),
     )
     w.frames.push((t) => {
       const u = (t * 0.15 + i * 0.347) % 1
-      cloud.scale.setScalar((0.46 + (i % 3) * 0.55) * clamp(11 * u) * clamp(4 - u * 4))
-      cloud.position.y = y + u * 4
-      spark.visible = u < 0.095
+      cloud.scale.setScalar((0.68 + (i % 3) * 0.44) * (0.4 + ease(u * 7) * 0.55 + u * 0.44))
+      cloud.position.set(x + u * u * 3, y + u * 4, z)
+      for (const [k, layer] of layers.entries()) {
+        layer.material.rotation = k * 2.12 + u * 1.6
+        layer.material.opacity = 0.86 * clamp(14 * u) * clamp(1.68 - u * 1.68)
+      }
+      core.visible = u < 0.077
+      ignition.material.opacity = clamp(1 - u * 7.5) * 1.6
     })
   }
 }

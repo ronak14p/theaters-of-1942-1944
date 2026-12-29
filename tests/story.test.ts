@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
-import { InstancedMesh, Mesh } from 'three'
+import { describe, expect, it } from 'vitest'
+import { Box3, InstancedMesh, Mesh, PerspectiveCamera, Vector3 } from 'three'
 import { advance, phase, shot, stories, switchStory } from '../src/story'
 import { createWorld } from '../src/world'
 import { World } from '../src/kit'
-import { Sound } from '../src/audio'
 
 function snapshot(w: World, t: number) {
   w.tick(t)
@@ -68,53 +67,69 @@ it('handles exact phase boundaries, speed and loop wrap', () => {
   expect(advance(89, 1, 2)).toBe(1)
   expect(advance(0, 1, 0.5)).toBe(0.5)
 })
-it('initializes Web Audio once, replaces the scene layers and closes the context', async () => {
-  const start = vi.fn(),
-    stop = vi.fn(),
-    close = vi.fn(),
-    resume = vi.fn()
-  const param = { value: 0, setTargetAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }
-  const node = () => ({
-    connect: node,
-    disconnect: vi.fn(),
-    gain: param,
-    frequency: param,
-    pan: param,
-    start,
-    stop,
-  })
-  const ctx = vi.fn(
-    class {
-      createGain = node
-      createOscillator = node
-      createBufferSource = node
-      createStereoPanner = node
-      createBiquadFilter = node
-      createBuffer = () => ({ getChannelData: () => new Float32Array(256) })
-      resume = resume
-      close = close
-    },
+
+function portraitCamera(i: number, t: number) {
+  const camera = new PerspectiveCamera(57, 390 / 844, 0.08, 750)
+  const { eye, target } = shot(i, t, true)
+  camera.position.set(...eye)
+  camera.lookAt(...target)
+  camera.updateMatrixWorld()
+  return camera
+}
+it('keeps the left Sherman hull clear of both Higgins boats through approach and landing', () => {
+  const w = createWorld(0)
+  const tank = w.scene.children.find((o) => o.userData.unit === 2 && o.position.x < 0)!
+  const craft = w.scene.children.filter(
+    (o) => o.userData.unit === 0 && o.position.x < 0 && o.position.x > -20,
   )
-  vi.stubGlobal('AudioContext', ctx)
-  try {
-    const sound = new Sound()
-    expect(sound.muted).toBe(true)
-    expect(ctx).not.toHaveBeenCalled()
-    await sound.enable(0)
-    sound.tick(0, true)
-    sound.set(0.4, true)
-    await sound.enable(0)
-    expect(ctx).toHaveBeenCalledOnce()
-    expect(resume).toHaveBeenCalledTimes(2)
-    sound.scene(1)
-    sound.tick(3, true)
-    sound.scene(2)
-    sound.tick(0, true)
-    expect(stop).toHaveBeenCalled()
-    sound.dispose()
-    expect(close).toHaveBeenCalledOnce()
-    expect(start.mock.calls.length).toEqual(stop.mock.calls.length)
-  } finally {
-    vi.unstubAllGlobals()
+  expect(craft).toHaveLength(2)
+  // The hull is baked into one rigid body. Exclude disembarked infantry.
+  for (let t = 0; t <= 45; t += 0.5) {
+    w.tick(t)
+    w.scene.updateMatrixWorld()
+    const hull = new Box3().setFromObject(tank.children.find((o) => o instanceof Mesh)!)
+    for (const boat of craft) {
+      const gunwale = new Box3().setFromObject(boat.children.find((o) => o instanceof Mesh)!)
+      expect(hull.intersectsBox(gunwale)).toBe(false)
+    }
   }
+  w.dispose()
+})
+it('frames the foxhole and entire Sherman barrel in the portrait opening', () => {
+  const w = createWorld(1)
+  const foxhole = w.units[3].obj.parent!
+  for (let t = 0; t <= 22; t += 0.5) {
+    w.tick(t)
+    w.scene.updateMatrixWorld()
+    const camera = portraitCamera(1, t)
+    for (const obj of [foxhole, w.units[0].obj]) {
+      obj.traverse((child) => {
+        if (!(child instanceof Mesh)) return
+        const pos = child.geometry.attributes.position
+        const v = new Vector3()
+        for (let j = 0; j < pos.count; j++) {
+          v.fromBufferAttribute(pos, j).applyMatrix4(child.matrixWorld).project(camera)
+          if (Math.abs(v.x) > 1) throw Error('Clipped model at ' + t + ' x=' + v.x)
+        }
+      })
+    }
+  }
+  w.dispose()
+})
+it('keeps the opening formation below the portrait navigation and in frame', () => {
+  const w = createWorld(2)
+  const planes = w.scene.children.filter((o) => o.userData.unit === 1)
+  expect(planes).toHaveLength(9)
+  for (let t = 0; t <= 10; t += 0.25) {
+    w.tick(t)
+    const camera = portraitCamera(2, t)
+    for (const plane of planes) {
+      for (const side of [-1, 1]) {
+        const tip = plane.localToWorld(new Vector3(side * 5.5, 0.1, 0)).project(camera)
+        if (Math.abs(tip.x) > 1 || tip.y > 1 - (2 * 113) / 844)
+          throw Error('Clipped wing at ' + t + ' x=' + tip.x + ' y=' + tip.y)
+      }
+    }
+  }
+  w.dispose()
 })

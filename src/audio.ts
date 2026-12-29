@@ -3,7 +3,8 @@ export class Sound {
   private ctx?: AudioContext
   private out?: GainNode
   private noise?: AudioBuffer
-  private layers: AudioScheduledSourceNode[] = []
+  private compressor?: DynamicsCompressorNode
+  private layers = new Map<AudioScheduledSourceNode, AudioNode[]>()
   private last = -1
   private pass?: { pitch: AudioParam; pan: AudioParam; level: AudioParam }
   volume = 0.52
@@ -14,19 +15,47 @@ export class Sound {
       const c = (this.ctx = new AudioContext())
       this.out = c.createGain()
       this.out.gain.value = 0
-      this.out.connect(c.destination)
+      const compressor = (this.compressor = c.createDynamicsCompressor())
+      compressor.threshold.value = -16
+      compressor.knee.value = 14
+      compressor.ratio.value = 5
+      compressor.attack.value = 0.003
+      compressor.release.value = 0.24
+      this.out.connect(compressor).connect(c.destination)
       this.noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate)
       const samples = this.noise.getChannelData(0)
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
       this.scene(index)
     }
-    await this.ctx.resume()
+    const active = this.ctx
+    await active.resume()
+    if (active !== this.ctx) return
     this.set(this.volume, false)
   }
   set(level: number, mute = this.muted) {
     this.muted = mute
     this.volume = level
-    if (this.ctx) this.out!.gain.setTargetAtTime(mute ? 0 : level, this.ctx.currentTime, 0.05)
+    if (this.ctx) this.out!.gain.setTargetAtTime(mute ? 0 : level * 0.8, this.ctx.currentTime, 0.05)
+  }
+  private disconnect(source: AudioScheduledSourceNode) {
+    const nodes = this.layers.get(source)
+    if (!nodes) return
+    this.layers.delete(source)
+    source.onended = null
+    source.disconnect()
+    for (const node of nodes) node.disconnect()
+  }
+  private clearLayers() {
+    this.pass = undefined
+    for (const source of this.layers.keys()) {
+      try {
+        source.stop()
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'InvalidStateError')) throw error
+      } finally {
+        this.disconnect(source)
+      }
+    }
   }
   private layer(hz: number, level: number, pan: number, rate: number, noise = false, short = 0) {
     const c = this.ctx!,
@@ -50,12 +79,13 @@ export class Sound {
       source = n
     }
     source.connect(filter).connect(amp).connect(pos).connect(this.out!)
+    this.layers.set(source, [filter, amp, pos])
     if (short) {
       amp.gain.value = level
       amp.gain.exponentialRampToValueAtTime(0.00001, now + short)
+      source.onended = () => this.disconnect(source)
       source.start()
       source.stop(now + short)
-      source.onended = () => pos.disconnect()
     } else {
       amp.gain.value = level
       const lfo = c.createOscillator(),
@@ -65,15 +95,13 @@ export class Sound {
       lfo.connect(depth).connect(amp.gain)
       lfo.start()
       source.start()
-      this.layers.push(source, lfo)
+      this.layers.set(lfo, [depth])
     }
   }
   scene(index: number) {
     this.index = index
     this.last = -1
-    for (const layer of this.layers) layer.stop()
-    this.layers = []
-    this.pass = undefined
+    this.clearLayers()
     if (!this.ctx) return
     if (index !== 1) {
       const c = this.ctx,
@@ -84,7 +112,7 @@ export class Sound {
       gain.gain.value = 0
       engine.connect(pan).connect(gain).connect(this.out!)
       engine.start()
-      this.layers.push(engine)
+      this.layers.set(engine, [pan, gain])
       this.pass = { pitch: engine.frequency, pan: pan.pan, level: gain.gain }
     }
     for (const side of [-1, 1]) {
@@ -122,8 +150,12 @@ export class Sound {
     if (this.index === 2 && step % 17 === 0) this.layer(510, 0.65, pan, 0.1, true, 0.51)
   }
   dispose() {
-    for (const layer of this.layers) layer.stop()
-    this.layers = []
+    this.clearLayers()
+    this.out?.disconnect()
+    this.compressor?.disconnect()
+    this.out = undefined
+    this.compressor = undefined
+    this.noise = undefined
     void this.ctx?.close()
     this.ctx = undefined
     this.muted = true
