@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { Cue } from './events'
 import { Point } from './story'
 export const pi = Math.PI,
   sin = Math.sin,
@@ -26,9 +27,49 @@ export function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   return g
 }
 // Bake rigid parts in local space. Only articulated joints need their own draw calls.
-type Batch = { pos: number[]; color: number[] }
+type Batch = { normal: number[]; pos: number[]; color: number[] }
 const batches = new WeakMap<T.Object3D, Batch>()
-const mat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide })
+function finish(roughness: number, metalness: number) {
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness, metalness, side: T.DoubleSide })
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec3 weather;\n' +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+ vec4 wp=vec4(transformed,1.);
+ #ifdef USE_INSTANCING
+ wp=instanceMatrix*wp;
+ #endif
+ weather=(modelMatrix*wp).xyz;`,
+      )
+    shader.fragmentShader =
+      'varying vec3 weather;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+ vec3 patchPos=floor(weather*29.);
+ float grain=fract(dot(fract(patchPos*.1031),fract(patchPos.yzx*.143)*37.));
+ diffuseColor.rgb*=.93+.11*grain+.055*sin(weather.y*5.+sin(weather.z*7.)+weather.x*4.);`,
+      )
+  }
+  return m
+}
+const finishes = {
+  cloth: finish(0.98, 0),
+  steel: finish(0.57, 0.24),
+  wet: finish(0.32, 0.28),
+  stone: finish(0.89, 0.02),
+}
+const normalMatrix = new T.Matrix3()
+const dome = new T.SphereGeometry(1, 14, 7, 0, 2 * pi, 0, pi * 0.55).toNonIndexed()
+const sleeve = new T.CylinderGeometry(1, 0.79, 1, 8).toNonIndexed()
+export function helmet(g: T.Object3D, c: number, x: number, y: number, z: number, r: number, h: number) {
+  part(g, dome, c, x, y, z, r, h, r)
+}
+export function limb(g: T.Object3D, c: number, y: number, r: number, h: number) {
+  part(g, sleeve, c, 0, y, 0, r, h, r)
+}
 const temp = new T.Vector3(),
   matrix = new T.Matrix4(),
   rgb = new T.Color()
@@ -48,7 +89,7 @@ function part(
 ) {
   let b = batches.get(g)
   if (!b) {
-    b = { pos: [], color: [] }
+    b = { normal: [], pos: [], color: [] }
     batches.set(g, b)
   }
   matrix
@@ -56,10 +97,13 @@ function part(
     .scale(temp.set(w, h, d))
     .setPosition(x, y, z)
   const a = geo.attributes.position
+  normalMatrix.getNormalMatrix(matrix)
   rgb.setHex(c)
   for (let i = 0; i < a.count; i++) {
     temp.fromBufferAttribute(a, i).applyMatrix4(matrix)
     b.pos.push(temp.x, temp.y, temp.z)
+    temp.fromBufferAttribute(geo.attributes.normal, i).applyNormalMatrix(normalMatrix)
+    b.normal.push(temp.x, temp.y, temp.z)
     b.color.push(rgb.r, rgb.g, rgb.b)
   }
 }
@@ -115,7 +159,10 @@ export function bake(root: T.Object3D) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(b.pos, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(b.color, 3))
-    geo.computeVertexNormals()
+    geo.setAttribute('normal', new T.Float32BufferAttribute(b.normal, 3))
+    let parent: T.Object3D | null = g
+    while (parent && !parent.userData.finish) parent = parent.parent
+    const mat = finishes[(parent?.userData.finish ?? 'stone') as keyof typeof finishes]
     const m = new T.Mesh(geo, mat)
     m.castShadow = m.receiveShadow = true
     g.add(m)
@@ -135,12 +182,58 @@ export function mesh<G extends T.BufferGeometry, M extends T.Material>(
   m.position.set(x, y, z)
   return m
 }
-export function glow(g: T.Object3D, color: number, x: number, y: number, z: number, r: number) {
-  return mesh(g, stone, new T.MeshBasicMaterial({ color }), x, y, z).scale.setScalar(r)
+// Bake each unique joint only once on the GPU. Keep the skeletons for picking and poses.
+export function instanceParts(w: World) {
+  const sets = new Map<string, T.Mesh[]>()
+  w.scene.traverse((o) => {
+    if (!(o instanceof T.Mesh) || !o.parent?.userData.instance) return
+    const key = o.parent.userData.instance
+    if (!sets.has(key)) sets.set(key, [])
+    sets.get(key)!.push(o)
+  })
+  for (const parts of sets.values()) {
+    const first = parts[0]
+    const batch = new T.InstancedMesh(first.geometry, first.material, parts.length)
+    const joints = parts.map((o) => o.parent!)
+    const hidden = new T.Matrix4().makeScale(0, 0, 0)
+    batch.userData.joints = joints
+    batch.castShadow = batch.receiveShadow = true
+    batch.frustumCulled = false
+    batch.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    w.scene.add(batch)
+    for (const part of parts) {
+      part.removeFromParent()
+      if (part !== first) part.geometry.dispose()
+    }
+    w.sync.push(() => {
+      joints.forEach((j, i) =>
+        batch.setMatrixAt(i, j.parent?.visible === false ? hidden : j.matrixWorld),
+      )
+      batch.instanceMatrix.needsUpdate = true
+      batch.boundingSphere = null
+    })
+  }
 }
+export type Seat = { name: string; slug: string; anchor: T.Object3D; eye: Point; aim: Point }
 export type Unit = { obj: T.Object3D; radius: number; height: number }
 export class World {
   scene = new T.Scene()
+  sun!: T.DirectionalLight
+  sky!: T.Mesh
+  lightDirection = v(0, 1, 0)
+  cues: Cue[] = []
+  seats: Seat[] = []
+  soldiers: T.Group[] = []
+  tanks: T.Group[] = []
+  planes: T.Group[] = []
+  fields: T.InstancedMesh[] = []
+  after: (() => void)[] = []
+  sync: (() => void)[] = []
+  cue(kind: Cue['kind'], source: T.Object3D, period: number, offset: number) {
+    const cue = { kind, source, period, offset }
+    this.cues.push(cue)
+    return cue
+  }
   units: Unit[] = []
   frames: ((time: number) => void)[] = []
   rand: () => number
@@ -176,10 +269,25 @@ export class World {
       }
     })
     this.scene.clear()
-    this.frames.length = 0
+    this.frames.length =
+      this.after.length =
+      this.sync.length =
+      this.cues.length =
+      this.seats.length =
+      this.fields.length =
+      this.tanks.length =
+      this.planes.length =
+      this.soldiers.length =
+        0
     this.units.length = 0
   }
   tick(t: number) {
     for (const f of this.frames) f(t)
+    for (const f of this.after) f()
+    this.pose()
+  }
+  pose() {
+    this.scene.updateMatrixWorld()
+    for (const update of this.sync) update()
   }
 }

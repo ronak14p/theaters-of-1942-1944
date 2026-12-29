@@ -29,3 +29,29 @@ Run Vitest checks for timeline repeatability and finite transforms across all sc
 Shape the smoke columns using seeded, feathered density maps, wind drift and warm upper edges. Replace solid flak with translucent charcoal layers around a brief ignition flash. Blend the surf into the sloping beach with a shallow-water transparency ramp, lace-like foam and low mist. Keep the armor clear of the boats. Reframe Bastogne for the foxhole and gun barrel in portrait. Stage the dive-bombers in staggered rows below the navigation, sample earlier wingtip positions for vapor trails, and tame Pacific sky and water highlights.
 
 Leave headroom at full volume with a soft-knee master compressor. Disconnect finished voices and release shared graphics resources on context loss. Test rendering shutdown and the opening camera positions as well as individual frames.
+
+## 6. Third pass for lighting, motion and interaction
+
+Unify sky, shadows and reflections with the same solar vector. Light weathered cloth, painted metal and wet hulls using a filtered sky environment. Preserve HDR values through the bloom stage, then apply a filmic transfer once. Draw smoke with wind-driven, noise-textured quads. Erode flame edges with animated noise.
+
+Instance articulated joints across four infantry roles. Fit boots to each stride and route squads around the animated Sherman lanes. Let them climb two grassy draws. Animate the tracks, wheels, recoil, landing screens and plane markings. Fold each supply canopy on landing, bring three relief tanks along the road and show three burning carriers from the final rail.
+
+Offer three mounted cameras per scene. Preserve selection as a moving subject is orbited. Test eight sight lines and raise the camera if all are blocked. Add a six-slot effects pool and a live clock for interactive strikes. Let the viewer aim at terrain, ships and vehicles, keeping infantry out of the target list. Clear the pool on every seek. Derive sound from the same cue phases as light and animate the mix in camera space.
+
+Capture every phase, a ride, a paused salvo and portrait playback. Check focused controls with the keyboard, hardware-independent draw counts, direct links, image downloads and graphics teardown.
+
+### Tuning guide
+
+| Change | Source | Starting value |
+| --- | --- | --- |
+| Solar elevation and atmospheric falloff | `src/air.ts` in `atmosphere` | Omaha direction −0.81, 0.273, −1 before normalization |
+| Exposure, bloom strength, radius and threshold | `src/graphics.ts` in `pipeline` | 1.04, 0.32, 0.32, 1.0 |
+| Shadow budget | `src/graphics.ts` in `configure` | 2048 square, 1024 in Lite |
+| Infantry clearance and armor lanes | `src/models.ts` in `craft` and `src/height.ts` | Keep infantry 3.03 meters from each tank path |
+| Camera staging | `src/story.ts` in `rails` | Four shots of 22.5 seconds each |
+| Live effects | `src/strike.ts` in `Strikes` | Six slots, 1.08 s first shell, 2.4 s dive |
+| Stereo distance delay | `src/audio.ts` in `impact` | Distance divided by 343 m/s |
+
+### One-prompt remix
+
+> Add a new theater set at [place] in [year] with [weather], [signature vehicle] and [key historical change]. Design a non-graphic 90-second composite using only the existing procedural kit, seeded randomness and original Web Audio. Register the builder in world.ts, add captions, five unit cards and four camera rails in story.ts, then extend the theater selectors, theme arrays, audio layers, scene links and keyboard cycling. Give it three ride seats, a terrain height function, a visible final change, cues shared by sound and motion, and a safe strike surface. Test non-sequential seeking, every inspector bearing, all four phases, and desktop and portrait rendering. Document your historical simplifications.

@@ -1,9 +1,9 @@
 import * as T from 'three'
-import { random, World, box, group, rock, cyl, mesh, pi, sin, cos, v } from './kit'
+import { random, World, box, group, rock, helmet, cyl, mesh, pi, sin, cos, v } from './kit'
 import { aircraft, craft, infantry, tank } from './models'
-import { ocean, particles, plume, splash, tracer } from './air'
+import { halo, ocean, particles, plume, splash, tracer } from './air'
 import { clamp, ease } from './story'
-import { height } from './height'
+import { height, lanes, shermanPath, drawDistance } from './height'
 function ground(w: World, winter = false) {
   const geo = new T.PlaneGeometry(180, 156, 146, 148).rotateX(-pi / 2).translate(0, 0, -28)
   const attr = geo.attributes.position,
@@ -25,7 +25,7 @@ function ground(w: World, winter = false) {
         : z > 1
           ? 0x998a72
           : z < -21
-            ? 0x747249
+            ? 0x788042
             : 0xc6ab83
     colors.push(...new T.Color(tint).multiplyScalar(0.81 + r() * 0.29).toArray())
   }
@@ -46,7 +46,7 @@ function ground(w: World, winter = false) {
   mesh(
     w.scene,
     geo,
-    new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, map: tex }),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.89, map: tex }),
   ).receiveShadow = true
   for (let i = 0; i < 800; i++) {
     const x = r() * 78 - 39,
@@ -61,24 +61,26 @@ export function omaha(w: World) {
     s = w.scene
   ground(w)
   ocean(w)
-  for (let i = 0; i < 206; i++) {
+  for (let i = 0; i < 69; i++) {
     const x = r() * 114 - 57,
       z = -21 - r() * 7
+    if (drawDistance(x) < 5) continue
     rock(
       s,
       r() < 0.5 ? 0x716452 : 0x574d40,
       x,
       height(x, z, false),
       z,
-      1 + r() * 2,
-      1 + r() * 1.55,
-      1 + r(),
+      0.4 + r() * 1.2,
+      0.24 + r() * 0.67,
+      0.37 + r(),
       r(),
     )
   }
-  for (let i = 0; i < 1000; i++) {
+  for (let i = 0; i < 2200; i++) {
     const x = r() * 96 - 48,
       z = -13 - r() * 20
+    if (drawDistance(x) < 3.5) continue
     box(
       s,
       r() < 0.5 ? 0x83763e : 0x565b33,
@@ -100,7 +102,7 @@ export function omaha(w: World) {
     box(g, 0x908878, 0, 3.72, 0, 8.86, 1.22, 6.45)
     for (const side of [-1, 1]) box(g, 0x807b71, 3.66 * side, 2, 0, 1.26, 3.61, 5.8, 0, 0.12 * side)
     cyl(g, 0x282a25, 0, 2.78, 3.5, 0.145, 3.25, pi / 2)
-    for (let j = 0; j < 14; j++) box(g, 0x574931, -8 + j * 0.66, 0.84, 3, 0.61, 1.19, 1.21)
+    for (let j = 0; j < 9; j++) box(g, 0x574931, -5 + j * 0.66, 0.84, 3, 0.61, 1.19, 1.21)
     w.tag(g, 3, 13, 2)
     for (let j = 0; j < 5; j++)
       tracer(
@@ -139,12 +141,11 @@ export function omaha(w: World) {
     const g = group(s, x, height(x, z, false) + 0.85, z)
     g.rotation.y = r() * pi
     for (let k = 0; k < 3; k++) {
-      const beam = group(g)
-      if (k < 2) beam.rotation.z = (k ? 1 : -1) * 0.81
-      else beam.rotation.x = pi / 2
-      box(beam, 0x332d28, 0, 0, 0, 0.14, 2.67, 0.14)
-      box(beam, 0x4a4037, 0, 0, 0.09, 0.22, 2.68, 0.05)
-      box(beam, 0x443d36, 0, 0, -0.09, 0.22, 2.68, 0.05)
+      const rx = k === 2 ? pi / 2 : 0,
+        rz = k === 2 ? 0 : k ? 0.81 : -0.81
+      box(g, 0x332d28, 0, 0, 0, 0.14, 2.67, 0.14, rx, 0, rz)
+      for (const side of [-1, 1])
+        box(g, 0x4a4037, 0, -sin(rx) * side * 0.09, cos(rx) * side * 0.09, 0.22, 2.68, 0.05, rx, 0, rz)
     }
     box(g, 0x625449, 0, 0, 0, 0.47, 0.42, 0.39)
     w.tag(g, 4, 4, 0.12)
@@ -170,28 +171,97 @@ export function omaha(w: World) {
         0.29,
         0.58,
       )
-    plume(w, x, height(x, z, false), z, 0.92, x !== 1)
+    plume(w, x, height(x, z, false), z, x === 1 ? 0.61 : x === 17 ? 1.15 : 0.92, x !== 1)
   }
   craft(w, -3, 18, 11)
   craft(w, 10, 19, 6)
   craft(w, -17, 18, 5)
   craft(w, 24, 19.5, 10)
   craft(w, -31, 19, 12)
-  for (const x of [5, -11, 19]) {
+  w.seats.push({
+    name: 'Rifleman',
+    slug: 'rifleman',
+    anchor: w.soldiers[0],
+    eye: [0, 1.6, -0.61],
+    aim: [-4.72, 2.44, -9],
+  })
+  // Soft contact occlusion underneath the boots, including areas shaded by the cliffs.
+  const contact = new T.InstancedMesh(
+    new T.PlaneGeometry(1.27, 1.42).rotateX(-pi / 2),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      vertexShader: `varying vec2 p;void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec2 p;void main(){gl_FragColor=vec4(.036,.022,.01,.48*(1.-smoothstep(.0,.5,length(p))));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }`,
+    }),
+    w.soldiers.length,
+  )
+  contact.frustumCulled = false
+  s.add(contact)
+  const footprint = new T.Object3D()
+  w.sync.push(() => {
+    w.soldiers.forEach((man, j) => {
+      const p = man.getWorldPosition(footprint.position)
+      const h = height(p.x, p.z, false)
+      footprint.scale.setScalar(p.z < 9 ? 1 : 0)
+      p.y = h + 0.038
+      footprint.rotation.x = Math.atan((h - height(p.x, p.z + 0.25, false)) * 4)
+      footprint.rotation.z = Math.atan((height(p.x + 0.25, p.z, false) - h) * 4)
+      footprint.updateMatrix()
+      contact.setMatrixAt(j, footprint.matrix)
+    })
+    contact.instanceMatrix.needsUpdate = true
+  })
+  for (const x of lanes) {
     const g = tank(w, s)
     w.tag(g, 2, 9, 1.33)
     g.rotation.set(0.09, x === 5 ? 0.17 : -0.27, 0)
-    for (const side of [-1, 1]) box(g, 0x656447, 1.61 * side, 1.25, 0, 0.24, 0.21, 5.96)
+    if (x === 5)
+      w.seats.push({
+        name: 'Tank commander',
+        slug: 'commander',
+        anchor: g.userData.turret,
+        eye: [0.48, 1.78, 0.33],
+        aim: [2.4, 1.48, -9],
+      })
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 4; k++) {
+        box(
+          g,
+          k % 2 ? 0x68664c : 0x84805d,
+          1.61 * side,
+          1.19 + k * 0.086,
+          0,
+          0.23,
+          0.093,
+          5.96 - k * 0.055,
+        )
+        box(g, 0x706f51, 0, 1.2 + k * 0.079, side * 2.93, 3.28, 0.087, 0.12)
+      }
+      for (let j = -3; j <= 3; j++) box(g, 0x494939, 1.72 * side, 1.32, j * 0.81, 0.052, 0.41, 0.075)
+    }
     w.frames.push((t) => {
-      // Keep the port-side DD ahead of the bow ramps, even at high tide.
-      const advance = ease(t / 70)
-      const z = x === -11 ? -1 - 15 * advance : (x === 5 ? 5 : 10) - 21 * advance
+      const { z, distance } = shermanPath(x, t)
+      g.userData.distance = distance
       g.position.set(x, height(x, z, false), z)
     })
   }
   for (let i = 0; i < 8; i++) splash(w, i * 7 - 24, 11 + r() * 9, 1.2 + r(), -i * 1.59)
   for (let j = 0; j < 3; j++) {
     const plane = aircraft(w, s, 'fighter')
+    if (j === 0)
+      w.seats.push({
+        name: 'Fighter',
+        slug: 'fighter',
+        anchor: plane,
+        eye: [0.36, 1.34, -0.72],
+        aim: [7.2, -3.3, -9],
+      })
     plane.rotation.set(0.18, -pi / 2, 0.29)
     w.frames.push((t) =>
       plane.position.set(((t * 14 + 48) % 212) - 106 - j * 9, 17 + j * 1.6, -10 - j * 11 + sin(t) * 2),
@@ -264,25 +334,66 @@ export function bastogne(w: World) {
     for (let k = -1; k <= 1; k++) {
       const man = infantry(w, g, k, true)
       man.position.x = k * 0.85
+      if (x < 0 && k === 0)
+        w.seats.push({
+          name: 'Foxhole',
+          slug: 'foxhole',
+          anchor: man,
+          eye: [0, 1.39, -0.63],
+          aim: [6, 1.66, -10],
+        })
       w.tag(man, 3, 3, 0.88)
     }
   }
   const hero = tank(w, s)
   hero.rotation.y = 0.52
   w.tag(hero, 0, 9, 1.33)
-  w.frames.push((t) => hero.position.set(-1 - ease(t / 50) * 1.7, -0.09, 3 - 6 * ease(t / 62)))
+  w.seats.push({
+    name: 'Sherman turret',
+    slug: 'turret',
+    anchor: hero.userData.turret,
+    eye: [0.48, 1.78, 0.33],
+    aim: [0.15, 0.52, -9],
+  })
+  w.frames.push((t) => {
+    hero.userData.distance = 6 * ease(t / 62)
+    hero.position.set(-1 - ease(t / 50) * 1.7, -0.09, 3 - hero.userData.distance)
+  })
   const enemy = tank(w, s, true)
   enemy.rotation.y = pi + 0.33
   w.tag(enemy, 1, 10, 1.5)
-  w.frames.push((t) => enemy.position.set(3, -0.09, -19 + 5 * ease(t / 44)))
+  w.frames.push((t) => {
+    enemy.userData.distance = 5 * ease(t / 44)
+    enemy.position.set(3, -0.09, -19 + enemy.userData.distance)
+  })
   const carrier = tank(w, s, false, true)
-  carrier.position.set(6, 0, -3)
+  w.frames.push((t) => {
+    carrier.userData.distance = 3 * ease(t / 40)
+    carrier.position.set(6, 0, -carrier.userData.distance)
+  })
   carrier.rotation.y = 0.27
   w.tag(carrier, 2, 8, 1.4)
-  const wreck = tank(w, s, true)
+  const wreck = tank(w, s, true, false, 'wreck')
   wreck.position.set(-8, 0, -8)
   wreck.rotation.set(0.24, 1, -0.13)
   plume(w, -7, 1.7, -8, 1.14)
+  for (let i = 0; i < 3; i++) {
+    const relief = tank(w, s, false, false, 'relief')
+    w.tag(relief, 0, 9, 1.33)
+    for (const side of [-1, 1]) {
+      const lamp = halo(relief, 1.55, 1.59, 0xffda8d)
+      lamp.position.set(0.96 * side, 1.56, -2.83)
+    }
+    w.frames.push((t) => {
+      relief.visible = t >= 67
+      const travel = 1.28 * Math.max(0, t - 67)
+      const z = 32 + i * 8.65 - travel,
+        x = -sin(z * 0.13)
+      relief.userData.distance = travel
+      relief.position.set(x, height(x, z, true), z)
+      relief.rotation.y = -0.13 * cos(z * 0.13)
+    })
+  }
   for (let i = 0; i < 7; i++) tracer(w, [3 + i * 0.37, 2, -12], [-4 + i * 0.82, 1, 5], 5, 2 + i * 0.32)
   for (const x of [-19, 19]) {
     const beam = mesh(
@@ -314,9 +425,19 @@ export function bastogne(w: World) {
   w.frames.push((t) => plane.position.set((t - 46) * 9, 23, -16))
   for (let i = 0; i < 7; i++) {
     const g = group(s)
-    rock(g, 0xf0e1ad, 0, 0, 0, 1.9, 1.07, 1.9)
+    g.userData.finish = 'cloth'
+    const silk = group(g)
+    helmet(silk, 0xf0e1ad, 0, 0, 0, 1.9, 1.07)
+    if (!i)
+      w.seats.push({
+        name: 'Supply canopy',
+        slug: 'canopy',
+        anchor: g,
+        eye: [0.1, -0.6, 0.2],
+        aim: [5, -8, 2],
+      })
     for (let k = 0; k < 8; k++) {
-      const line = group(g)
+      const line = group(silk)
       line.rotation.y = (k * pi) / 4
       box(line, 0xdbd6ba, 0, -1.86, 0.75, 0.026, 3.61, 0.026, 0.41)
     }
@@ -333,7 +454,13 @@ export function bastogne(w: World) {
       const x = -13 + 4 * i + sin(drift * 0.65 + i) * 1.45
       const z = -17 + 10 * u + 2 * sin(i)
       g.position.set(x, 23 - u * (18.7 - height(x, z, true)), z)
-      g.rotation.z = 0.15 * sin(drift + i)
+      const collapse = ease((t - 66 - i * 0.52) / 1.6)
+      g.rotation.z = 0.15 * sin(drift + i) * (1 - collapse)
+      silk.position.set(1.36 * collapse, -4.06 * collapse, 0)
+      silk.scale.set(1 - 0.31 * collapse, 1 - 0.963 * collapse, 1 - 0.47 * collapse)
+      bulb.intensity = 4 * (1 - collapse)
+      g.userData.height = -1 - 2.8 * collapse
+      g.userData.radius = 8 - 3 * collapse
     })
   }
 }

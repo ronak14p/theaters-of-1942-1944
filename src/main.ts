@@ -1,4 +1,7 @@
 import './style.css'
+import { pipeline } from './graphics'
+import { center, inspection, owner, solids, mount, globalSpace } from './views'
+import { Strikes, targetPoint } from './strike'
 import { startLoop } from './lifecycle'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -14,6 +17,8 @@ const fallback = () => {
   $('#hud').hidden = canvas.hidden = true
 }
 const icons = {
+  photo: 'M2 7H7L9 4H15L17 7H22V20H2ZM16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13',
+  strike: 'M2 12H8M16 12H22M12 2V8M12 16V22M20 12A8 8 0 1 1 4 12A8 8 0 1 1 20 12',
   play: 'M6 3L21 12 6 21Z',
   pause: 'M5 4H10V20H5ZM14 4H19V20H14Z',
   free: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M15.5 8.5l-2 5-5 2 2-5Z',
@@ -33,11 +38,13 @@ function run() {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(46, 1, 0.08, 750)
+  const graphics = pipeline(renderer, camera)
   const orbit = new OrbitControls(camera, canvas)
   orbit.maxPolarAngle = Math.PI * 0.92
   orbit.minDistance = 1.25
   orbit.maxDistance = 150
   const music = new Sound()
+  document.addEventListener('visibilitychange', () => music.visibility(document.hidden), { signal })
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   let state = switchStory(0),
     playing = !reduced,
@@ -51,7 +58,72 @@ function run() {
     frameCost = 0,
     samples = 0
   const cache = new Map<number, World>()
-  let world: World
+  const pools = new Map<World, Strikes>()
+  let world!: World, strikes: Strikes
+  let riding = -1,
+    yaw = 0,
+    pitch = 0,
+    armed = false,
+    photo = false,
+    dragging = false
+  let offset: T.Vector3 | undefined,
+    follow = false
+  const slugs = ['omaha', 'bastogne', 'midway']
+  function aim(on: boolean) {
+    armed = on
+    mark($('#strike'), on)
+    document.body.classList.toggle('armed', on)
+    $('#hint').hidden = !on
+    $('#reticle').hidden = !on
+    $('#hint').textContent = [
+      'Naval salvo · choose a position',
+      'Artillery · choose a position',
+      'Dive bomber · choose a position',
+    ][state.index]
+    orbit.enabled = riding < 0 && !on
+  }
+  function ride(index: number) {
+    setDirector(false)
+    inspector(false)
+    riding = index
+    const seat = world.seats[index]
+    if (seat.slug === 'canopy' && (state.time <= 44 || state.time > 66)) {
+      strikes.clear()
+      music.seek()
+      state.time = 52
+    }
+    if (seat.slug === 'bomb' && !(state.time % 40 < 3.2)) {
+      strikes.clear()
+      music.seek()
+      state.time = 40.1
+    }
+    yaw = pitch = 0
+    orbit.enabled = false
+    mark($('#free'), false)
+    mark($('#ride'), true)
+    $('#seat').hidden = false
+    $('#seat').textContent = seat.name + '  ›'
+    dirty = true
+  }
+  function quality() {
+    $('#quality').textContent = graphics.low ? 'Lite' : 'HD'
+    $('#quality').title = graphics.low ? 'Enable HDR and high shadows' : 'Switch to low power graphics'
+    $('#quality').toggleAttribute('disabled', !graphics.capable)
+    dirty = true
+  }
+  quality()
+  $('#quality').onclick = () => {
+    graphics.toggle(world)
+    quality()
+  }
+  $('#seat').onclick = () => ride((riding + 1) % 3)
+  $('#ride').onclick = () => ride((riding + 1) % 3)
+  $('#photo').innerHTML = icon('photo')
+  $('#photo').onclick = () => {
+    photo = dirty = true
+  }
+  $('#strike').innerHTML = icon('strike') + '<span>Call strike</span>'
+  $('#strike').onclick = () => aim(!armed)
   const seek = $<HTMLInputElement>('#seek'),
     volume = $<HTMLInputElement>('#volume')
   const mark = (button: Element, yes: boolean) => button.setAttribute('aria-pressed', String(yes))
@@ -66,11 +138,20 @@ function run() {
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(factor)
     renderer.setSize(innerWidth, innerHeight, false)
+    graphics.resize()
+    if (state.selected >= 0) {
+      offset = undefined
+      follow = false
+    }
     dirty = true
   }
   resize()
   window.addEventListener('resize', resize, { signal })
   function setDirector(director: boolean) {
+    riding = -1
+    mark($('#ride'), false)
+    $('#seat').hidden = true
+    aim(false)
     state.director = director
     state.selected = -1
     mark($('#director'), director)
@@ -106,11 +187,17 @@ function run() {
       }
   }
   function select(id: number, instance?: T.Object3D) {
+    offset = undefined
+    follow = false
     selectedObject = instance
     setDirector(false)
     state.selected = id
     inspector(true)
-    if (state.index === 1 && id === 4 && state.time < 45) state.time = 52
+    if (state.index === 1 && id === 4 && state.time < 45) {
+      strikes.clear()
+      music.seek()
+      state.time = 52
+    }
     focusEye.copy(camera.position)
     focusAim.copy(orbit.target)
     focusStart = performance.now()
@@ -123,12 +210,26 @@ function run() {
     dirty = true
   }
   function change(index: number) {
+    strikes?.clear()
     state = switchStory(index)
     prior = -1
     if (!reduced)
       $('#fade').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' })
     if (!cache.has(index)) cache.set(index, createWorld(index))
     world = cache.get(index)!
+    if (!pools.has(world))
+      pools.set(
+        world,
+        new Strikes(world, (point, incoming) =>
+          music.impact(point, camera, incoming ? 'incoming' : 'blast'),
+        ),
+      )
+    strikes = pools.get(world)!
+    graphics.configure(world)
+    if (!world.scene.userData.warm) {
+      renderer.compile(world.scene, camera)
+      world.scene.userData.warm = true
+    }
     world.tick(0)
     music.scene(index)
     const info = stories[index]
@@ -190,6 +291,16 @@ function run() {
     $('#speed').textContent = speed + '×'
   }
   seek.oninput = () => {
+    strikes.clear()
+    music.seek()
+    aim(false)
+    if (state.selected >= 0) {
+      offset = undefined
+      follow = false
+      focusStart = 0
+    }
+    if (riding >= 0 && world.seats[riding].slug === 'canopy' && Number(seek.value) < 44)
+      setDirector(true)
     state.time = +seek.value
     dirty = true
     if (playing) toggle()
@@ -204,6 +315,10 @@ function run() {
   )
   $('#phases').innerHTML = phases.map((p) => '<span>' + p + '</span>').join('')
   orbit.addEventListener('start', () => {
+    if (state.selected >= 0) {
+      follow = true
+      return
+    }
     setDirector(false)
     showDetails()
   })
@@ -215,14 +330,32 @@ function run() {
   canvas.addEventListener(
     'pointerdown',
     (e) => {
+      dragging = true
       x = e.clientX
       y = e.clientY
     },
     { signal },
   )
   canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (armed) {
+        $('#reticle').style.left = e.clientX + 'px'
+        $('#reticle').style.top = e.clientY + 'px'
+      }
+      if (dragging && riding >= 0 && !armed) {
+        yaw -= e.movementX * 0.005
+        pitch = clamp(pitch - e.movementY * 0.005, -1.33, 1.33)
+        dirty = true
+      }
+    },
+    { signal },
+  )
+  canvas.addEventListener('pointercancel', () => (dragging = false), { signal })
+  canvas.addEventListener(
     'pointerup',
     (e) => {
+      dragging = false
       if (Math.hypot(e.clientX - x, e.clientY - y) > 5) return
       if (hidden) {
         cinema()
@@ -231,14 +364,19 @@ function run() {
       }
       const ray = new T.Raycaster()
       ray.setFromCamera(new T.Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
-      for (const hit of ray.intersectObjects(world.scene.children, true)) {
-        let o: T.Object3D | null = hit.object
-        while (o && o.userData.unit === undefined) o = o.parent
-        if (o && o.visible) {
-          select(o.userData.unit, o)
-          break
-        }
+      if (armed) {
+        const point = targetPoint(world, ray)
+        if (point) {
+          strikes.launch(point)
+          aim(false)
+          dirty = true
+        } else $('#hint').textContent = 'Choose open ground, water or a vehicle'
+        return
       }
+      if (riding >= 0) return
+      const hit = ray.intersectObjects(solids(world), false)[0]
+      const o = hit && owner(hit)
+      if (o) select(o.userData.unit, o)
     },
     { signal },
   )
@@ -257,12 +395,17 @@ function run() {
         return
       }
       if (e.repeat) return
+      if (k === 'f') aim(!armed)
+      if (k === ' ' && !globalSpace((e.target as Element)?.tagName)) return
       if (k === ' ') {
         e.preventDefault()
         toggle()
       }
       if (k === 'h' || (hidden && k === 'escape')) cinema()
-      else if (k === 'escape') inspector(false)
+      else if (k === 'escape') {
+        aim(false)
+        inspector(false)
+      }
       if (k === 'm') void sound()
       if (k === 'r') {
         setDirector(true)
@@ -279,7 +422,7 @@ function run() {
   function frame(now: number) {
     const delta = clamp((now - last) / 1000, 0, 0.25)
     last = now
-    if (!playing && !dirty && !keys.size) return
+    if (!playing && !dirty && !keys.size && !strikes.active) return
     dirty = false
     // A bounded pixel budget lets low-power devices favor motion over resolution.
     if (playing && delta > 0) {
@@ -290,35 +433,40 @@ function run() {
         const ratio = clamp(factor + step, 0.7, maxRatio)
         if (ratio !== factor) {
           factor = ratio
-          renderer.setPixelRatio(factor)
+          resize()
         }
         frameCost = 0
         samples = 0
       }
     }
-    if (playing) state.time = advance(state.time, delta, speed)
-    if (state.index === 1 && state.selected === 4 && state.time < 44) inspector(false)
+    if (playing) {
+      const next = advance(state.time, delta, speed)
+      if (next < state.time) change((state.index + 1) % 3)
+      state.time = next
+    }
+    if (state.index === 1 && state.selected === 4 && state.time <= 44) inspector(false)
     const t = state.time,
       p = phase(t)
     world.tick(t)
-    music.tick(t, playing)
+    const shake = strikes.active ? strikes.update(delta) : 0
     if (state.director) reset()
-    else if (state.selected >= 0) {
+    else if (riding >= 0) {
+      orbit.target.copy(mount(camera, world.seats[riding], yaw, pitch))
+    } else if (state.selected >= 0) {
       const obj = selectedObject ?? world.units[state.selected].obj
-      const { radius, height } = obj.userData
-      obj.getWorldPosition(point)
-      point.y += height
-      const k = reduced ? 1 : 1 - (1 - clamp((now - focusStart) / 720)) ** 3
-      orbit.target.lerpVectors(focusAim, point, k)
-      const offset =
-        state.index === 0 && state.selected <= 1 ? v(-0.71, 0.35, -0.7) : v(0.75, 0.46, 0.68)
-      if (innerWidth <= 680 && !hidden) orbit.target.y -= radius * 0.17 * k
-      camera.position.lerpVectors(
-        focusEye,
-        point.addScaledVector(offset, radius * (camera.aspect < 0.9 ? 1.52 : 1)),
-        k,
-      )
-      if (k < 1) dirty = true
+      point.copy(center(obj))
+      if (innerWidth <= 680 && !hidden) point.y -= obj.userData.radius * 0.29
+      if (follow) {
+        camera.position.add(point.clone().sub(orbit.target))
+        orbit.target.copy(point)
+      } else {
+        offset ??= inspection(world, obj, camera.aspect < 0.9)
+        const k = reduced ? 1 : 1 - (1 - clamp((now - focusStart) / 720)) ** 3
+        orbit.target.lerpVectors(focusAim, point, k)
+        camera.position.lerpVectors(focusEye, center(obj).add(offset), k)
+        if (k < 1) dirty = true
+        else follow = true
+      }
     } else if (keys.size) {
       const step = v(
         down('d', 'arrowright') - down('a', 'arrowleft'),
@@ -330,8 +478,8 @@ function run() {
       camera.position.add(step)
       orbit.target.add(step)
     }
-    orbit.update()
-    if (!state.director) {
+    if (riding < 0) orbit.update()
+    if (!state.director && riding < 0) {
       const floor =
         state.index === 2
           ? 0.55
@@ -341,7 +489,23 @@ function run() {
         camera.lookAt(orbit.target)
       }
     }
-    renderer.render(world.scene, camera)
+    music.tick(t, playing, world.cues, camera)
+    const stable = camera.quaternion.clone()
+    if (!reduced && shake) camera.rotateX(shake)
+    graphics.draw(world, orbit.target)
+    camera.quaternion.copy(stable)
+    if (photo) {
+      photo = false
+      const name = slugs[state.index] + '-' + t.toFixed(2) + '.png'
+      canvas.toBlob((blob) => {
+        if (!blob) return
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(blob)
+        link.download = name
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      })
+    }
     if (state.director && !playing) dirty = false
     if (p !== prior) {
       $('#caption').textContent = stories[state.index].lines[p]
@@ -352,7 +516,15 @@ function run() {
     seek.value = String(t)
     seek.style.setProperty('--p', (t / 90) * 100 + '%')
   }
-  change(0)
+  const params = new URLSearchParams(location.search)
+  change(Math.max(0, slugs.indexOf(params.get('scene') || '')))
+  state.time = clamp(Number(params.get('t')) || 0, 0, 90)
+  const seat = world.seats.findIndex((s) => s.slug === params.get('cam'))
+  if (seat >= 0) ride(seat)
+  else if (params.get('cam') === 'free') {
+    reset()
+    setDirector(false)
+  }
   const dispose = startLoop(
     canvas,
     frame,
@@ -367,6 +539,8 @@ function run() {
       const released = new Set<object>()
       for (const entry of cache.values()) entry.dispose(released)
       cache.clear()
+      pools.clear()
+      graphics.dispose()
       renderer.dispose()
     },
     fallback,

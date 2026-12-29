@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { World, mesh, v, sin, cos, pi, group, random, glow } from './kit'
+import { World, mesh, v, sin, cos, pi, group, random } from './kit'
+import { age } from './events'
 import { clamp, Point } from './story'
 const noise = `
 float hash(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
@@ -12,8 +13,8 @@ export function atmosphere(w: World) {
   const i = w.index,
     winter = i === 1,
     sea = i === 2
-  const haze = [0xffcca0, 0x7998c2, 0xa3d5ec][i]
-  w.scene.fog = new T.FogExp2(haze, [0.014, 0.022, 0.005][i])
+  const haze = [0xfac28e, 0x7998c2, 0xa3d5ec][i]
+  w.scene.fog = new T.FogExp2(haze, [0.0108, 0.019, 0.0039][i])
   w.scene.add(
     new T.HemisphereLight(
       [0xffedd6, 0xc1d9ff, 0xfffdfa][i],
@@ -25,12 +26,15 @@ export function atmosphere(w: World) {
   const dir = v(
     ...(
       [
-        [-1, 0.72, -0.36],
+        [-0.81, 0.273, -1],
         [0.3, 0.76, -1],
         [-0.78, 0.8, 0.33],
       ] as Point[]
     )[i],
   ).normalize()
+  w.sun = sun
+  w.lightDirection.copy(dir)
+  w.scene.add(sun.target)
   sun.position.copy(dir).multiplyScalar(110)
   sun.castShadow = true
   const r = sea ? 58 : 36
@@ -51,14 +55,14 @@ export function atmosphere(w: World) {
       depthWrite: false,
       uniforms: {
         clock,
-        pacific: { value: sea ? 1 : 0 },
-        dir: { value: i === 0 ? v(-0.81, 0.264, -1).normalize() : dir },
+
+        dir: { value: dir },
         topColor: { value: new T.Color([0x485679, 0x101d41, 0x0962ae][i]) },
         horizon: { value: new T.Color(haze) },
         cloud: { value: new T.Color([0x847879, 0x415170, 0xfffefa][i]) },
       },
       vertexShader: `varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);}`,
-      fragmentShader: `varying vec3 ray;uniform vec3 dir,topColor,horizon,cloud;uniform float clock,pacific;
+      fragmentShader: `varying vec3 ray;uniform vec3 dir,topColor,horizon,cloud;uniform float clock;
   ${noise}
   void main(){
    vec3 d=normalize(ray);float h=max(0.,d.y);
@@ -67,14 +71,15 @@ export function atmosphere(w: World) {
    vec3 base=mix(horizon,topColor,smoothstep(-.01,.49,h));
    vec3 c=mix(base,cloud*(.57+fb(p*2.)),smoothstep(.42,.68,a)*smoothstep(.0,.14,h));
    float sun=length(d-dir);
-   c+=vec3(1.,.61,.24)*(.46*exp(-sun*3.)+1.4*exp(-sun*11.)+1.8*(1.-smoothstep(.037,.042,sun)));
-   // Soft shoulder on the Pacific sky keeps high cloud highlights in gamut.
-   vec3 exposed=min(c,vec3(.62))+.34*(1.-exp(-max(c-.62,vec3(0.))*2.85));
-   gl_FragColor=vec4(mix(c,exposed,pacific),1.);
-   #include <colorspace_fragment>
+   c+=vec3(1.,.62,.27)*(.38*exp(-sun*3.)+1.28*exp(-sun*11.));
+   c=mix(c,vec3(5.6,3.4,1.29),1.-smoothstep(.032,.037,sun));
+   gl_FragColor=vec4(c,1.);
+   #include <tonemapping_fragment>
+ #include <colorspace_fragment>
   }`,
     }),
   )
+  w.sky = sky
   sky.frustumCulled = false
   sky.renderOrder = -10
   w.frames.push((t) => (clock.value = t))
@@ -92,6 +97,7 @@ export function ocean(w: World) {
       depthWrite: pacific,
       uniforms: {
         time,
+        dir: { value: w.lightDirection },
         amplitude: { value: pacific ? 0.45 : 0.145 },
         beach: { value: pacific ? 0 : 1 },
         deep: { value: new T.Color(pacific ? 0x075085 : 0x2d4d56) },
@@ -102,7 +108,7 @@ export function ocean(w: World) {
  void main(){p=position;float a=p.x*.54+p.z*.31;
  p.y=amplitude*(sin(p.z*1.1+time*2.+sin(a))+.45*sin(a*2.-time)+.62*cos(a+time*.74));
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec3 p;uniform float beach,time,amplitude;uniform vec3 deep,light,fogColor;
+      fragmentShader: `varying vec3 p;uniform float beach,time,amplitude;uniform vec3 deep,light,fogColor,dir;
  ${noise}
  void main(){
  vec3 eye=cameraPosition-p;float dist=length(eye);vec3 d=normalize(eye);
@@ -127,10 +133,11 @@ export function ocean(w: World) {
    foam+=.27*(1.-smoothstep(.02,.11,abs(edge-.21-.1*waves)))*lace;
  }
  water=mix(water,vec3(.86,.94,.97),clamp(foam,0.,1.));
- float sun=max(dot(ref,normalize(vec3(-.65,.35,-1.))),0.);
- float spec=.44*pow(sun,36.)+.13*smoothstep(.72,.98,k)*waves;
+ float sun=max(dot(ref,dir),0.);
+ float spec=2.1*pow(sun,36.)+.13*smoothstep(.72,.98,k)*waves;
  water+=vec3(1.,.88,.68)*spec*(1.-smoothstep(50.,145.,dist));
- gl_FragColor=vec4(mix(water,fogColor,1.-exp(-pow(dist*mix(.005,.014,beach),2.))),alpha);
+ gl_FragColor=vec4(mix(water,fogColor,1.-exp(-pow(dist*mix(.0039,.0108,beach),2.))),alpha);
+ #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`,
     }),
@@ -163,10 +170,12 @@ export function particles(
     count,
   )
   const o = new T.Object3D()
+  w.fields.push(m)
+  m.userData.capacity = count
   m.frustumCulled = false
   parent.add(m)
   w.frames.push((t) => {
-    for (let j = 0; j < count; j++) {
+    for (let j = 0; j < m.count; j++) {
       fn(j, t, o)
       o.updateMatrix()
       m.setMatrixAt(j, o.matrix)
@@ -195,6 +204,7 @@ export function halo(parent: T.Object3D, size: number, y: number, color = 0xff75
       transparent: true,
     }),
   )
+  sprite.material.color.multiplyScalar(3.2)
   sprite.scale.setScalar(size)
   sprite.position.y = y
   parent.add(sprite)
@@ -242,27 +252,81 @@ export function puff(parent: T.Object3D, color: number) {
   parent.add(sprite)
   return sprite
 }
-function windSmoke(w: World, g: T.Group, start: number) {
-  const dawn = w.index === 0
-  const shadow = new T.Color(0x201f22)
-  const highlight = new T.Color(dawn ? 0xd6a274 : 0x898889)
-  for (let j = 0; j < 19; j++) {
-    const sprite = puff(g, 0xffffff)
+// Each plume is one draw. View-facing quads rise along a bent wind column.
+function windSmoke(w: World, g: T.Group, start: number, fire: boolean) {
+  const clock = { value: 0 }
+  const shader = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      clock,
+      map: { value: billowMap },
+      start: { value: start },
+      winter: { value: Number(w.index === 1) },
+      fire: { value: Number(fire) },
+      dawn: { value: Number(w.index === 0) },
+    },
+    vertexShader: `uniform float clock,dawn;
+ varying vec2 sampleUV; varying float u,seed;
+ void main(){
+ seed=float(gl_InstanceID);u=fract(seed/19.+clock*.082);
+ float size=(1.7+u*(6.8-2.2*dawn))*(1.+.14*sin(seed*14.));
+ float drift=(6.+4.*dawn)*u*u+u*1.33;
+ vec3 center=vec3(drift+sin(seed*11.+u*6.)*size*.16,11.*u+.65,cos(seed*35.)*size*.19);
+ vec4 mv=modelViewMatrix*vec4(center,1.);
+ float a=seed*2.4+u*1.8;
+ mv.xy+=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy*size*length(modelMatrix[0].xyz);
+ gl_Position=projectionMatrix*mv;sampleUV=uv;
+ }`,
+    fragmentShader: `uniform sampler2D map; uniform float clock,start,winter,fire,dawn;
+ varying vec2 sampleUV;varying float u,seed;
+ void main(){
+ vec4 f=texture2D(map,sampleUV);
+ vec3 c=mix(vec3(.022,.021,.025),vec3(.062,.079,.115),winter);
+ c=mix(c,mix(vec3(.37,.38,.41),vec3(.68,.39,.2),dawn),u*u*(.38+.25*cos(seed*4.)));
+ c+=vec3(1.1,.21,.034)*fire*exp(-u*12.);
+ float alpha=clamp((clock-start-u*12.)*2.,0.,1.)*min(1.,(1.-u)*2.4)*(.91-.29*u);
+ gl_FragColor=vec4(c*f.rgb,alpha*f.a);
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ }`,
+  })
+  const smoke = new T.InstancedMesh(new T.PlaneGeometry(), shader, 19)
+  smoke.frustumCulled = false
+  g.add(smoke)
+  w.frames.push((t) => {
+    clock.value = t
+    smoke.visible = t > start
+  })
+}
+function flames(w: World, g: T.Group, start: number) {
+  const clock = { value: 0 }
+  for (let j = 0; j < 3; j++) {
+    const mat = new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { clock, seed: { value: j * 17 } },
+      vertexShader: `varying vec2 p;
+ void main(){p=uv;vec4 mv=modelViewMatrix*vec4(0.,0.,0.,1.);
+ mv.xy+=position.xy*vec2(2.2,3.7)*length(modelMatrix[0].xyz);gl_Position=projectionMatrix*mv;}`,
+      fragmentShader: `varying vec2 p;uniform float clock,seed;
+ ${noise}
+ void main(){
+ vec2 q=p*vec2(3.,4.)+vec2(seed,-clock*3.4);
+ float a=fb(q+fb(q*1.26));
+ float heat=(a-.36)*1.42+.7-p.y*.92-abs(p.x-.5+.19*(a-.5))*1.8;
+ vec3 c=mix(vec3(2.8,.13,.006),vec3(6.,3.5,.52),smoothstep(.19,.87,heat));
+ gl_FragColor=vec4(c,smoothstep(.06,.29,heat)*smoothstep(.0,.1,p.y)*(1.-smoothstep(.78,1.,p.y)));
+ #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ }`,
+    })
+    const f = mesh(g, new T.PlaneGeometry(), mat, (j - 1) * 0.57, 1.55, sin(j * 4) * 0.48)
+    f.frustumCulled = false
     w.frames.push((t) => {
-      const u = (j / 19 + t * 0.082) % 1
-      const size = (1.48 + u * (dawn ? 4.6 : 6.8)) * (1 + 0.14 * sin(j * 14))
-      const rise = 11 * u
-      const drift = (dawn ? 10 : 6) * u * u + u * 1.33
-      sprite.position.set(
-        drift + sin(j * 11 + u * 6) * size * 0.16,
-        rise + 0.65,
-        cos(j * 35) * size * 0.19,
-      )
-      sprite.scale.setScalar(size)
-      sprite.material.rotation = j * 2.4 + u * 1.8
-      sprite.material.opacity =
-        clamp((t - start - u * 12) * 2) * clamp((1 - u) * 2.4) * (0.91 - 0.29 * u)
-      sprite.material.color.copy(shadow).lerp(highlight, u * u * (j % 3 ? 0.25 : 0.89))
+      clock.value = t
+      f.visible = t >= start
+      f.scale.setScalar(0.84 + 0.14 * sin(t * 6 + j))
     })
   }
 }
@@ -278,39 +342,10 @@ export function plume(
 ) {
   const g = group(parent, x, y, z)
   g.scale.setScalar(s)
-  if (w.index !== 1) windSmoke(w, g, start)
-  else
-    for (let k = 0; k < 2; k++) {
-      particles(
-        w,
-        21,
-        k ? 0x494244 : 0x29292b,
-        (j, t, o) => {
-          const u = (t * 0.078 + j / 21 + k * 0.043) % 1
-          const r = (0.36 + u * 2.6) * clamp(5 - u * 5) * clamp((t - start - u * 12) * 2)
-          o.position.set(6 * u * u + sin(j * 65 + k) * r * 0.58, 12 * u, sin(j * 12 + k) * r * 0.55)
-          o.rotation.set(u, j, u * 4)
-          o.scale.setScalar(r)
-        },
-        g,
-        true,
-      )
-    }
+  windSmoke(w, g, start, fire)
   if (!fire) return
-  for (let k = 0; k < 2; k++) {
-    particles(
-      w,
-      22,
-      k ? 0xffd258 : 0xff5514,
-      (j, t, o) => {
-        const u = (t * (0.6 + 0.15 * sin(j)) + j / 22) % 1
-        const r = (1 - u) * (0.56 - 0.18 * k) * clamp((t - start) * 4)
-        o.position.set(sin(72 * j) * 0.62 + u * 0.42, u * (3.5 - k), cos(43 * j) * 0.64)
-        o.scale.set(r, r * 1.9, r)
-      },
-      g,
-    )
-  }
+  if (start >= 0) w.cue('blast', g, 120, -start)
+  flames(w, g, start)
   particles(
     w,
     50,
@@ -342,19 +377,20 @@ export function splash(
   period = 8,
   parent: T.Object3D = w.scene,
 ) {
+  const cue = w.cue('blast', group(parent, x, 0, z), period, -delay)
   particles(
     w,
-    55,
+    115,
     0xbfd5dd,
     (j, t, o) => {
-      const u = ((t - delay) % period) / 2
+      const u = t < delay ? -1 : age(t, cue) / 2
       const a = sin(j * 543) * 0.5 + 0.5
       o.position.set(
         x + size * cos(j) * a * u * 1.5,
         size * Math.max(0, (3 - a * 2) * u * 4 * (1 - u)),
         z + size * sin(j) * u * a * 1.5,
       )
-      const r = u > 0 && u < 1 ? size * (1 - u) * (0.068 + 0.054 * sin(j * 93)) : 0
+      const r = u > 0 && u < 1 ? size * (1 - u) * (0.041 + 0.034 * sin(j * 93)) : 0
       o.scale.set(r, r * 2.14, r)
     },
     parent,
@@ -377,11 +413,15 @@ export function tracer(
     b = v(...to)
   m.position.copy(a)
   m.lookAt(b)
-  const flash = glow(parent, 0xffe3a1, ...from, 0.4)
+  m.material.color.multiplyScalar(4)
+  const flash = halo(parent, 2, 0, 0xffdf8e)
+  flash.position.copy(a)
+  const cue = w.cue('gun', flash, period, offset)
   w.frames.push((t) => {
-    const u = (t + offset) % period
+    const u = age(t, cue)
     m.visible = u < 0.48
-    flash.setScalar(u < 0.14 ? 0.32 + sin(80 * u) * 0.16 : 0)
+    flash.visible = u < 0.14
+    flash.scale.setScalar(1.85 + sin(80 * u) * 0.54)
     m.position.lerpVectors(a, b, clamp(u / 0.48))
     m.position.y += sin((u / 0.48) * pi) * 0.68
   })

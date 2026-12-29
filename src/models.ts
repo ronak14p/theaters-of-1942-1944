@@ -1,7 +1,9 @@
 import * as T from 'three'
-import { box, cyl, rock, group, pi, sin, cos, World, star, glow } from './kit'
-import { height } from './height'
-import { clamp } from './story'
+import { box, cyl, rock, group, pi, sin, cos, World, star, helmet, limb } from './kit'
+import { halo, puff } from './air'
+import { age } from './events'
+import { height, lanes, shermanPath } from './height'
+import { clamp, ease, mix } from './story'
 const dark = 0x242627,
   olive = 0x555b3b,
   edge = 0x81805c,
@@ -9,7 +11,11 @@ const dark = 0x242627,
 export function infantry(w: World, parent: T.Object3D, seed: number, winter = false, start = 0) {
   const g = group(parent),
     body = group(g, 0, 0.86, 0)
-  const cloth = winter ? 0x757665 : seed % 3 === 0 ? 0x8d835e : 0x817656
+  const role = (seed + 4) % 4
+  w.soldiers.push(g)
+  g.userData.finish = 'cloth'
+  g.userData.role = ['rifle', 'BAR', 'radio', 'medic'][role]
+  const cloth = winter ? 0x757665 : role === 0 ? 0x8d835e : 0x817656
   box(body, cloth, 0, 0.26, 0, 0.45, 0.59, 0.29)
   box(body, olive, 0, 0.08, 0, 0.47, 0.1, 0.32)
   box(body, 0xbd8a66, 0, 0.68, -0.04, 0.255, 0.29, 0.246)
@@ -20,7 +26,36 @@ export function infantry(w: World, parent: T.Object3D, seed: number, winter = fa
   }
   box(body, 0xd5a07b, 0, 0.65, -0.17, 0.09, 0.08, 0.054)
   cyl(body, 0x383b2a, 0, 0.77, -0.048, 0.224, 0.037)
-  rock(body, olive, 0, 0.8, -0.03, 0.225, 0.17, 0.226)
+  helmet(body, olive, 0, 0.785, -0.04, 0.211, 0.178)
+  for (let k = -2; k <= 2; k++) {
+    const a = k * 0.054,
+      r = Math.sqrt(0.211 ** 2 - a * a)
+    for (let j = -3; j <= 3; j++) {
+      const t = j * 0.445
+      box(body, 0x373b29, a, 0.785 + 0.85 * r * cos(t), -0.04 + r * sin(t), 0.009, 0.009, r * 0.46, t)
+      box(
+        body,
+        0x424732,
+        r * sin(t),
+        0.785 + 0.85 * r * cos(t),
+        -0.04 + a,
+        r * 0.46,
+        0.009,
+        0.009,
+        0,
+        0,
+        -t,
+      )
+    }
+  }
+  if (role === 2) {
+    box(body, 0x404430, 0, 0.35, 0.32, 0.4, 0.6, 0.23)
+    cyl(body, dark, 0.16, 0.99, 0.34, 0.009, 0.85)
+  }
+  if (role === 3) {
+    box(body, 0xe8dfc6, 0, 0.29, 0.343, 0.25, 0.25, 0.03)
+    for (const a of [0, pi / 2]) box(body, 0x953324, 0, 0.29, 0.361, 0.18, 0.057, 0.012, 0, 0, a)
+  }
   box(body, 0x645b41, 0, 0.33, 0.21, 0.38, 0.44, 0.2)
   box(body, 0xada079, 0, 0.42, 0.32, 0.34, 0.15, 0.04)
   cyl(body, 0x94865f, 0, 0.56, 0.23, 0.087, 0.45, 0, pi / 2)
@@ -32,8 +67,8 @@ export function infantry(w: World, parent: T.Object3D, seed: number, winter = fa
     box(body, 0x60583c, side * 0.18, 0.09, -0.18, 0.12, 0.15, 0.085)
     const thigh = group(g, 0.116 * side, 0.86, 0),
       shin = group(thigh, 0, -0.39, 0)
-    box(thigh, 0x585637, 0, -0.2, 0, 0.19, 0.41, 0.2)
-    box(shin, cloth, 0, -0.17, 0, 0.165, 0.36, 0.176)
+    limb(thigh, 0x585637, -0.2, 0.117, 0.43)
+    limb(shin, cloth, -0.17, 0.102, 0.37)
     box(shin, 0x3c3326, 0, -0.38, -0.04, 0.18, 0.15, 0.29)
     legs.push({ thigh, shin, side })
     box(arms, cloth, side * 0.266, -0.07, -0.035, 0.16, 0.35, 0.17, 0.26)
@@ -44,44 +79,128 @@ export function infantry(w: World, parent: T.Object3D, seed: number, winter = fa
   rifle.rotation.set(0.14, -0.64, -0.23)
   box(rifle, 0x4d3022, 0, 0, 0, 0.063, 0.1, 0.78)
   box(rifle, dark, 0, 0.052, -0.084, 0.05, 0.05, 1.04)
+  if (role === 1) {
+    box(rifle, dark, 0, -0.09, -0.12, 0.07, 0.24, 0.14)
+    cyl(rifle, dark, 0, 0.06, -0.7, 0.026, 0.63, pi / 2)
+  }
+  let joint = 0
+  g.traverse((o) => {
+    if (o !== g) o.userData.instance = 'infantry-' + role + '-' + joint++
+  })
   cyl(rifle, steel, 0, 0.062, -0.646, 0.017, 0.27, pi / 2)
   w.frames.push((t) => {
-    const moving = clamp((t - start) * 3) * clamp((59 + start - t) * 2)
+    const moving = clamp((t - start) * 3)
+    const relief = winter ? ease((t - 68) / 3) : 0
+    g.rotation.x = 0
     const a = t * (winter ? 2 : 6) + seed * 3 + sin(t * 0.49) * 2,
-      crouch = winter ? 0.3 : 0.17 * clamp(2 * sin(t * 0.48 + seed) - 0.68) + 0.1 * (1 - moving)
-    arms.rotation.x = 0.14 * sin(a) + crouch * 0.81
+      crouch = winter
+        ? 0.3 * (1 - relief)
+        : 0.17 * clamp(2 * sin(t * 0.48 + seed) - 0.68) + 0.1 * (1 - moving)
+    arms.rotation.x = 0.14 * sin(a) + crouch * 0.81 + relief * (1.94 + 0.42 * sin(t * 4))
     body.position.y = 0.86 - crouch + 0.04 * cos(a * 2)
     body.rotation.set(-0.19 - crouch, 0.17 * sin(a), 0.055 * cos(a))
+    let contact = -1
     for (const { thigh, shin, side } of legs) {
       thigh.position.y = 0.86 - crouch
       thigh.rotation.x = crouch * 2.6 + (winter ? 0.12 : 0.64 * moving) * side * sin(a) + 0.17
       shin.rotation.x = -crouch * 3.7 - 0.24 - (winter ? 0 : 0.64 * moving * clamp(side * cos(a)))
+      // Adjust hip height to keep the low boot planted through each stride.
+      const bend = thigh.rotation.x + shin.rotation.x
+      const reach = 0.39 * cos(thigh.rotation.x) + 0.455 * cos(bend) + 0.105 * Math.abs(sin(bend))
+      contact = Math.max(contact, reach)
+    }
+    if (!winter) {
+      for (const { thigh } of legs) thigh.position.y = contact
+      body.position.y = contact + 0.016 * cos(a * 2)
     }
   })
   return g
 }
-export function tank(w: World, parent: T.Object3D, panther = false, half = false) {
+export function tank(
+  w: World,
+  parent: T.Object3D,
+  panther = false,
+  half = false,
+  status: 'active' | 'wreck' | 'relief' = 'active',
+) {
   const g = group(parent),
     c = panther ? 0x99917a : olive,
     trim = panther ? 0x726750 : edge
+  g.userData.finish = 'steel'
+  g.userData.relief = status === 'relief'
+  g.userData.wreck = status === 'wreck'
+  const order = w.tanks.length
+  w.tanks.push(g)
+  function wheel(side: number, y: number, z: number, r: number) {
+    const front = half && r === 0.5
+    const hub = group(g, side * (front ? 1.16 : 1.44), y, z)
+    hub.userData.instance = 'wheel-' + panther + '-' + side + '-' + r
+    const edge = side * (front ? 0.235 : 0.09)
+    cyl(hub, 0x171a19, 0, 0, 0, r, front ? 0.44 : 0.16, 0, pi / 2)
+    cyl(hub, c, edge, 0, 0, r * 0.81, 0.085, 0, pi / 2)
+    cyl(hub, trim, edge + side * 0.055, 0, 0, r * 0.32, 0.08, 0, pi / 2)
+    for (let k = 0; k < 5; k++)
+      cyl(
+        hub,
+        dark,
+        edge + side * 0.046,
+        0.21 * sin(k * 1.257),
+        0.21 * cos(k * 1.257),
+        0.038,
+        0.015,
+        0,
+        pi / 2,
+      )
+    w.after.push(() => (hub.rotation.x = -(g.userData.distance || 0) / r))
+  }
+  const exhaust = puff(g, w.index === 1 ? 0x96a6b9 : 0xc8ac8a)
+  w.frames.push((t) => {
+    const u = (t * 1.26 + order * 0.38) % 1
+    exhaust.scale.setScalar(0.45 + u * 1.93)
+    exhaust.position.set(0.9 + u * 0.55, 1 + u * 0.6, 2.94 + u * 1.3)
+    exhaust.material.opacity = g.userData.wreck ? 0 : 0.31 * (1 - u)
+  })
   const length = panther ? 6.6 : 5.85
   for (const s of [-1, 1]) {
     const z = half ? 0.98 : 0
     box(g, dark, 1.17 * s, 0.58, z, 0.61, 1.06, half ? 3.65 : length - 0.26)
     box(g, c, 1.23 * s, 1.18, z, 0.71, 0.125, half ? 3.98 : length)
-    for (let j = 0; j < (half ? 5 : 8); j++) {
+    const wheels = half ? 5 : 8
+    for (let j = 0; j < wheels; j++) {
       const a = half ? -0.4 + j * 0.69 : -length * 0.42 + j * length * 0.12
-      const y = j === 0 || j === (half ? 4 : 7) ? 0.71 : 0.49
-      cyl(g, 0x171a19, 1.44 * s, y, a, 0.416, 0.16, 0, pi / 2)
-      cyl(g, c, 1.51 * s, y, a, 0.337, 0.085, 0, pi / 2)
-      cyl(g, trim, 1.57 * s, y, a, 0.134, 0.08, 0, pi / 2)
+      const y = j === 0 || j === wheels - 1 ? 0.71 : 0.49
+      wheel(s, y, a, 0.406)
     }
-    for (let j = 0; j < 19; j++) {
-      box(g, steel, s * 1.49, 0.157, z + (j - 9) * (half ? 0.19 : length / 20), 0.12, 0.11, 0.09)
+    if (!half && !panther)
+      for (let j = -1; j <= 1; j++) {
+        const z = j * 1.41
+        box(g, trim, s * 1.56, 0.82, z, 0.14, 0.27, 0.8)
+        for (const dir of [-1, 1])
+          box(g, c, s * 1.61, 0.68, z + dir * 0.21, 0.105, 0.475, 0.122, dir * 0.75)
+        if (w.index === 1) cyl(g, steel, s * 1.62, 0.88, z, 0.095, 0.61, pi / 2)
+      }
+    const span = half ? 3.57 : length - 0.18,
+      perimeter = 2 * (span + 0.99)
+    const links = half ? 32 : 45
+    for (let j = 0; j < links; j++) {
+      const shoe = group(g, 1.2 * s, 0, z)
+      shoe.userData.instance = 'track-' + Number(half)
+      box(shoe, steel, 0, 0, 0, 0.69, 0.092, (perimeter / links) * 0.76)
+      w.after.push(() => {
+        let d = ((j * perimeter) / links + (g.userData.distance || 0)) % perimeter
+        const upper = d > perimeter * 0.5
+        if (upper) d -= perimeter * 0.5
+        const side = upper ? -1 : 1
+        shoe.position.set(
+          s * 1.2,
+          0.59 + side * (Math.max(0, d - span) - 0.495),
+          z + side * (Math.min(d, span) - span / 2),
+        )
+        shoe.rotation.x = d > span ? pi / 2 : 0
+      })
     }
     if (half) {
-      cyl(g, dark, 1.16 * s, 0.5, -2.1, 0.5, 0.44, 0, pi / 2)
-      cyl(g, c, 1.38 * s, 0.5, -2.1, 0.29, 0.055, 0, pi / 2)
+      wheel(s, 0.5, -2.1, 0.5)
       box(g, c, 1.08 * s, 1.65, 1, 0.145, 1, 3.8)
       star(g, 1.16 * s, 1.72, 0.8, 0.34, (s * pi) / 2)
     }
@@ -150,12 +269,19 @@ export function tank(w: World, parent: T.Object3D, panther = false, half = false
   cyl(barrel, c, 0, 0, -l / 2, 0.122, l, pi / 2)
   cyl(barrel, steel, 0, 0, -l, 0.164, 0.41, pi / 2)
   cyl(barrel, 0x131714, 0, 0, -l - 0.21, 0.108, 0.019, pi / 2)
-  const flash = glow(barrel, 0xffc055, 0, 0, -l - 0.3, 0)
+  g.userData.turret = turret
+  const flash = halo(barrel, 5, 0, 0xffbd51)
+  flash.position.z = -l - 0.3
+  const cue =
+    status === 'active' ? w.cue('cannon', flash, 6, panther ? 2.7 : 0.3 + order * 1.89) : undefined
   w.frames.push((t) => {
-    const a = (t + (panther ? 2.7 : 0.3)) % 6
-    turret.rotation.y = 0.4 * sin(t * 0.43) + (panther ? -0.12 : 0.23)
-    barrel.position.z = -1.43 + 0.42 * clamp(1 - a * 2.6)
-    flash.setScalar(0.78 * clamp(1 - a * 5))
+    const a = cue ? age(t, cue) : 0
+    const idle = !cue
+    flash.visible = !idle && a < 0.22
+    flash.material.opacity = clamp(1 - a * 4) * 2
+    turret.rotation.y = idle ? 0 : 0.4 * sin(t * 0.43 + order * 1.91) + (panther ? -0.12 : 0.23)
+    barrel.position.z = -1.43 + (idle ? 0 : 0.42 * clamp(1 - a * 2.6))
+    if (!idle) g.rotation.x = (w.index === 0 ? 0.09 : 0) + 0.041 * sin(a * 17) * Math.exp(-a * 4.7)
   })
   return g
 }
@@ -163,6 +289,7 @@ export function craft(w: World, x: number, z: number, delay: number) {
   const g = group(w.scene, x, 0, z),
     c = 0x656d69,
     c2 = 0x444e4f
+  g.userData.finish = 'wet'
   box(g, c2, 0, 0.05, 0, 3.37, 0.76, 10.95)
   box(g, 0x645d48, 0, 0.46, 0, 3.1, 0.09, 10.74)
   box(g, c, 0, 1, 5.43, 3.42, 1.63, 0.18)
@@ -197,7 +324,8 @@ export function craft(w: World, x: number, z: number, delay: number) {
     w.tag(soldier, 1, 3, 0.95)
     w.frames.push((t) => {
       const row = Math.floor(j / 3),
-        dist = clamp((t - delay - 2 - row * 0.72) / 59) * (31 + sin(j) * 2.1)
+        dist =
+          Math.max(0, t - delay - 2 - row * 0.72) * (0.526 + sin(j) * 0.035) + Math.max(0, t - 40) * 0.26
       const dz = -4.4 + row * 1.61 - dist
       const u = clamp((-dz - 5.4) / 2.1)
       let dx = ((j % 3) - 1) * (0.87 + u * (0.72 + 0.038 * j)) + sin(j * 8) * u * 0.62
@@ -207,6 +335,22 @@ export function craft(w: World, x: number, z: number, delay: number) {
         const side = Math.sign(x + dx - gate) || 1
         const around = clamp((7.5 - Math.abs(zEnd + dz + 7)) / 4)
         dx += side * Math.max(0, 2.65 - Math.abs(x + dx - gate)) * around
+      }
+      const wz = zEnd + dz
+      const draw = x < 0 ? -10 : 12
+      dx = mix(
+        dx,
+        draw -
+          x +
+          ((j % 3) - 1) * 0.98 +
+          sin(j * 8) * 0.41 +
+          (x === -17 ? -0.3 : x === 24 ? 1.65 : x === -31 ? -2.65 : x === -3 ? 2.15 : -1.65),
+        ease((-wz - 9) / 14),
+      )
+      for (const lane of lanes) {
+        const side = Math.sign(x - lane)
+        const gap = Math.abs(wz - shermanPath(lane, t).z)
+        dx += side * Math.max(0, 3.03 - side * (x + dx - lane)) * ease((8 - gap) / 3.6)
       }
       soldier.position.set(
         dx,
@@ -230,6 +374,7 @@ export function aircraft(w: World, parent: T.Object3D, kind: 'fighter' | 'cargo'
     parked = kind === 'parked'
   const c = parked ? 0xc1c1ac : kind === 'dive' ? 0x355476 : 0x687263,
     light = parked ? 0xe5dcbc : 0x8f9b9c
+  g.userData.finish = 'steel'
   cyl(g, c, 0, 0, -1.38, 0.598, 3.8, pi / 2)
   cyl(g, c, 0, 0, 2.05, 0.61, 4.16, pi / 2, 0, true)
   rock(g, 0x273f4c, 0, 0.45, -0.52, 0.42, 0.57, 1.31)
@@ -239,6 +384,31 @@ export function aircraft(w: World, parent: T.Object3D, kind: 'fighter' | 'cargo'
   for (const side of [-1, 1]) {
     box(g, c, side * 2.73, -0.05, -0.52, 5.61, 0.19, 1.96, 0, -side * 0.086, side * 0.054)
     box(g, light, side * 4.73, 0.08, -0.35, 1.53, 0.119, 1.57, 0, -side * 0.086)
+    if (kind === 'dive') {
+      const brake = group(g, side * 2.64, 0.05, 0.58)
+      box(brake, 0x96372c, 0, 0, 0, 3.74, 0.059, 0.55)
+      for (let j = -8; j <= 8; j++)
+        for (const z of [-0.12, 0.12]) cyl(brake, 0x282c32, j * 0.21, 0, z, 0.064, 0.071)
+      w.after.push(() => (brake.rotation.x = -0.08 - Math.min(1, Math.max(0, -g.rotation.x * 1.5))))
+    }
+    if (kind === 'fighter') {
+      for (let j = -2; j <= 2; j++)
+        box(
+          g,
+          j % 2 ? 0x242526 : 0xefe9d6,
+          side * (2.07 + j * 0.34),
+          0.066,
+          -0.4,
+          0.344,
+          0.25,
+          1.95,
+          0,
+          -side * 0.086,
+          side * 0.054,
+        )
+      box(g, 0x213554, side * 4.39, 0.18, -0.36, 2.08, 0.061, 0.52)
+      box(g, 0xf7edd9, side * 4.39, 0.216, -0.36, 1.91, 0.01, 0.35)
+    }
     if (parked) cyl(g, 0xa7392c, side * 4.45, 0.19, -0.36, 0.495, 0.049)
     else {
       cyl(g, 0x213554, side * 4.39, 0.19, -0.36, 0.61, 0.064)

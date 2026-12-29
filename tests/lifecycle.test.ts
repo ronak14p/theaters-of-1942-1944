@@ -31,6 +31,7 @@ function audioHarness() {
   }
   const close = vi.fn(),
     resume = vi.fn(),
+    suspend = vi.fn(),
     destination = {}
   const ctx = vi.fn(
     class {
@@ -43,12 +44,13 @@ function audioHarness() {
       createStereoPanner = node
       createBiquadFilter = node
       createBuffer = () => ({ getChannelData: () => new Float32Array(256) })
+      suspend = suspend
       resume = resume
       close = close
     },
   )
   vi.stubGlobal('AudioContext', ctx)
-  return { ctx, nodes, close, resume, destination, sound: new Sound() }
+  return { ctx, nodes, close, suspend, resume, destination, sound: new Sound() }
 }
 it('routes the full mix through one compressor with headroom even at full volume', async () => {
   const { sound, nodes, ctx, resume, destination } = audioHarness()
@@ -73,7 +75,12 @@ it('disconnects every short effect node on natural completion without stopping i
   const { sound, nodes } = audioHarness()
   await sound.enable(0)
   const base = nodes.length
-  sound.tick(0, true)
+  sound.tick(
+    0,
+    true,
+    [{ kind: 'cannon', period: 6, offset: 0, source: new T.Group() }],
+    new T.PerspectiveCamera(),
+  )
   const effects = nodes.slice(base)
   const sources = effects.filter((n) => n.onended)
   expect(sources.length).toBe(3)
@@ -87,7 +94,12 @@ it('changes layers, tolerates an already-ended source, closes once and forgets f
   await sound.enable(1)
   sound.tick(3, true)
   sound.scene(2)
-  sound.tick(0, true)
+  sound.tick(
+    0,
+    true,
+    [{ kind: 'cannon', period: 6, offset: 0, source: new T.Group() }],
+    new T.PerspectiveCamera(),
+  )
   nodes
     .find((n) => n.onended)!
     .stop.mockImplementationOnce(() => {
@@ -153,4 +165,32 @@ it('releases shared scene resources, shader textures, instance buffers and shado
   expect(a.scene.children).toHaveLength(0)
   expect(a.frames).toHaveLength(0)
   expect(a.units).toHaveLength(0)
+})
+
+it('suspends the mix when hidden and resumes only with consent', async () => {
+  const { sound, resume, suspend } = audioHarness()
+  await sound.enable(0)
+  sound.visibility(true)
+  expect(suspend).toHaveBeenCalledOnce()
+  sound.visibility(false)
+  expect(resume).toHaveBeenCalledTimes(2)
+  sound.set(0.5, true)
+  sound.visibility(false)
+  expect(resume).toHaveBeenCalledTimes(2)
+  sound.dispose()
+})
+
+it('clears delayed shots and an incoming whistle on seek while retaining the bed', async () => {
+  const { sound, nodes } = audioHarness()
+  await sound.enable(2)
+  const earlier = nodes.length
+  const camera = new T.PerspectiveCamera()
+  for (const kind of ['incoming', 'blast'] as const)
+    sound.impact(new T.Vector3(34, 0, -20), camera, kind)
+  const effects = nodes.slice(earlier).filter((n) => n.onended)
+  expect(effects).toHaveLength(4)
+  sound.seek()
+  for (const n of effects) expect(n.disconnect).toHaveBeenCalledOnce()
+  for (const n of nodes.slice(0, earlier)) expect(n.disconnect).not.toHaveBeenCalled()
+  sound.dispose()
 })

@@ -1,3 +1,5 @@
+import { Vector3, PerspectiveCamera } from 'three'
+import { events, Cue } from './events'
 // A single gesture owns the context. Every layer terminates at the master bus.
 export class Sound {
   private ctx?: AudioContext
@@ -57,9 +59,17 @@ export class Sound {
       }
     }
   }
-  private layer(hz: number, level: number, pan: number, rate: number, noise = false, short = 0) {
+  private layer(
+    hz: number,
+    level: number,
+    pan: number,
+    rate: number,
+    noise = false,
+    short = 0,
+    delay = 0,
+  ) {
     const c = this.ctx!,
-      now = c.currentTime,
+      now = c.currentTime + delay,
       amp = c.createGain(),
       filter = c.createBiquadFilter(),
       pos = c.createStereoPanner()
@@ -84,7 +94,7 @@ export class Sound {
       amp.gain.value = level
       amp.gain.exponentialRampToValueAtTime(0.00001, now + short)
       source.onended = () => this.disconnect(source)
-      source.start()
+      source.start(now)
       source.stop(now + short)
     } else {
       amp.gain.value = level
@@ -128,7 +138,66 @@ export class Sound {
         this.layer(f + side * 0.36, 0.009, side * 0.49, 0.033 + f * 0.00011)
     }
   }
-  tick(t: number, playing: boolean) {
+  seek() {
+    this.last = -1
+    // Drop pending distance-delayed transients but keep continuous ambience alive.
+    for (const source of this.layers.keys()) {
+      if (!source.onended) continue
+      source.stop()
+      this.disconnect(source)
+    }
+  }
+  visibility(hidden: boolean) {
+    if (!this.ctx) return
+    if (hidden) void this.ctx.suspend()
+    else if (!this.muted) void this.ctx.resume()
+  }
+  impact(point: Vector3, camera: PerspectiveCamera, kind: Cue['kind'] | 'incoming') {
+    if (!this.ctx || this.muted) return
+    const relative = camera.worldToLocal(point.clone())
+    const d = relative.length(),
+      pan = relative.normalize().x,
+      delay = d / 343
+    const level = 1 / (1 + d * 0.028)
+    if (kind === 'incoming') {
+      const c = this.ctx,
+        source = c.createOscillator(),
+        amp = c.createGain(),
+        pos = c.createStereoPanner()
+      source.type = 'sine'
+      source.frequency.value = 1250
+      source.frequency.exponentialRampToValueAtTime(230, c.currentTime + 1)
+      amp.gain.value = 0.065
+      pos.pan.value = pan
+      source.connect(amp).connect(pos).connect(this.out!)
+      this.layers.set(source, [amp, pos])
+      source.onended = () => this.disconnect(source)
+      source.start()
+      source.stop(c.currentTime + 1)
+      return
+    }
+    const volume = level * (kind === 'gun' ? 0.29 : kind === 'flak' ? 0.51 : 1.24)
+    this.layer(kind === 'gun' ? 2450 : 1320, volume * 0.87, pan, 0.1, true, 0.18, delay)
+    this.layer(
+      kind === 'gun' ? 161 : 58,
+      volume * 0.31,
+      pan,
+      0.1,
+      false,
+      kind === 'gun' ? 0.17 : 1.17,
+      delay + 0.018,
+    )
+    this.layer(
+      this.index === 1 ? 145 : 270,
+      volume,
+      pan * 0.78,
+      0.1,
+      true,
+      kind === 'gun' ? 0.37 : 2.35,
+      delay + 0.04,
+    )
+  }
+  tick(t: number, playing: boolean, cues: Cue[] = [], camera?: PerspectiveCamera) {
     if (!this.ctx || this.muted) return
     if (this.pass) {
       const now = this.ctx.currentTime
@@ -137,17 +206,11 @@ export class Sound {
       this.pass.pitch.setTargetAtTime(96 - 27 * Math.tanh(offset), now, 0.06)
       this.pass.level.setTargetAtTime(playing ? 0.27 / (1 + offset * offset) : 0, now, 0.09)
     }
-    if (!playing) return
-    const step = Math.floor(t * 10)
-    if (step === this.last) return
-    this.last = step
-    const pan = Math.sin(step * 13)
-    if (step % [37, 30, 14][this.index] === 0) {
-      this.layer(142, 1.54, pan, 0.1, true, 2.4)
-      this.layer(48, 0.28, pan, 0.1, false, 1.4)
-    }
-    if (this.index === 0 && step % 31 < 5) this.layer(2100, 0.39, pan * 0.8, 0.1, true, 0.14)
-    if (this.index === 2 && step % 17 === 0) this.layer(510, 0.65, pan, 0.1, true, 0.51)
+    if (playing && camera)
+      for (const cue of events(cues, this.last, t)) {
+        this.impact(cue.source.getWorldPosition(new Vector3()), camera, cue.kind)
+      }
+    this.last = t
   }
   dispose() {
     this.clearLayers()

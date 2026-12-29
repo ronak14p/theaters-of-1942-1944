@@ -2,6 +2,7 @@ import * as T from 'three'
 import { box, cyl, rock, World, group, pi, sin, cos, mesh } from './kit'
 import { aircraft } from './models'
 import { halo, ocean, particles, plume, puff, splash, tracer } from './air'
+import { age } from './events'
 import { clamp, ease, mix } from './story'
 // Each bomb reaches its carrier-local target at the end of the same dive.
 const impacts = [
@@ -50,6 +51,8 @@ function battery(w: World, parent: T.Group, x: number, y: number, z: number) {
 }
 function carrier(w: World, x: number, z: number, hero: boolean) {
   const g = group(w.scene, x, 0, z)
+  g.userData.finish = 'steel'
+  g.userData.ignition = hero ? arrival(6) : x < 0 ? 35 : 51
   w.tag(g, 0, 84, 5)
   box(g, 0x753c31, 0, 0.21, 0, 11, 2.8, 81)
   box(g, hull, 0, 2.6, 0, 12.1, 4.33, 83)
@@ -78,6 +81,14 @@ function carrier(w: World, x: number, z: number, hero: boolean) {
   cyl(g, 0xac3727, 0, 7.01, -35, 4.58, 0.042)
   const bridge = group(g, 6.85, 6.92, -8)
   w.tag(bridge, 3, 17, 4)
+  if (hero)
+    w.seats[2] = {
+      name: 'Carrier bridge',
+      slug: 'bridge',
+      anchor: bridge,
+      eye: [-2.19, 6.54, -1.24],
+      aim: [-6, 4, 12],
+    }
   box(bridge, hull, 0, 1.45, 0, 3.27, 3.21, 11)
   for (let j = 0; j < 3; j++) {
     box(bridge, rail, 0, 3 + j * 1.54, -1.67, 3.64, 0.92, 5.17 - j * 0.73)
@@ -105,13 +116,14 @@ function carrier(w: World, x: number, z: number, hero: boolean) {
     impacts.forEach(([x, y, z], j) => {
       if (!y) splash(w, x, z, 4.6, arrival(j), j === 1 || j === 4 ? 120 : 40, g)
     })
-  } else plume(w, 0, 7, -18, 3.68, true, g, -10)
+  } else plume(w, 0, 7, -10, 3.68, true, g, g.userData.ignition)
   w.frames.push((t) => {
-    g.position.z = z + 9 - t * 0.2
+    g.position.z = z + 9 - Math.min(t, g.userData.ignition + 10) * 0.2
+    g.userData.crippled = t >= g.userData.ignition
     g.rotation.set(
       0.009 * sin(t * 0.53),
       hero ? -0.19 + 0.12 * sin(t * 0.054) : 0.72 + 0.32 * sin(t * 0.074),
-      0.018 * cos(t * 0.6),
+      0.018 * cos(t * 0.6) + 0.055 * ease((t - g.userData.ignition) / 15),
     )
   })
   return g
@@ -155,6 +167,7 @@ function vapor(w: World, j: number) {
     void main(){
      float fade=coords.y*(1.-smoothstep(.12,.5,abs(coords.x-.5)));
      gl_FragColor=vec4(.86,.94,1.,strength*fade);
+     #include <tonemapping_fragment>
      #include <colorspace_fragment>
     }`,
     })
@@ -182,10 +195,11 @@ function vapor(w: World, j: number) {
 export function midway(w: World) {
   ocean(w)
   const g = carrier(w, 0, -9, true)
-  carrier(w, -80, -84, false)
+  carrier(w, -69, -76, false)
+  carrier(w, 43, -105, false)
   for (const [x, z] of [
     [-43, 31],
-    [64, -57],
+    [91, -57],
     [51, 9],
     [-56, -29],
   ]) {
@@ -214,6 +228,23 @@ export function midway(w: World) {
     w.tag(p, 1, 14, 0)
     const bomb = group(w.scene)
     rock(bomb, ink, 0, 0, 0, 0.26, 0.27, 0.61)
+    w.planes.push(p)
+    if (!j) {
+      w.seats[0] = {
+        name: 'SBD cockpit',
+        slug: 'cockpit',
+        anchor: p,
+        eye: [0, 1.084, -0.39],
+        aim: [0, -1, -9],
+      }
+      w.seats[1] = {
+        name: 'Bomb camera',
+        slug: 'bomb',
+        anchor: bomb,
+        eye: [0, 0.88, 2.75],
+        aim: [0, 0.13, -4],
+      }
+    }
     const stream = vapor(w, j)
     w.frames.push((t) => {
       const u = ((t + 68 - j * 3.8) % 40) / 40
@@ -231,8 +262,9 @@ export function midway(w: World) {
         )
         bomb.rotation.x = -1.1
       } else {
-        bomb.position.set(0, 0, 0)
-        bomb.rotation.x = 0
+        bomb.position.copy(p.position)
+        bomb.position.y -= 1.9
+        bomb.rotation.x = -0.54
       }
     })
   }
@@ -248,13 +280,10 @@ export function midway(w: World) {
       return smoke
     })
     const ignition = halo(cloud, 7, 0, 0xff661b)
-    const core = mesh(
-      cloud,
-      new T.IcosahedronGeometry(0.47),
-      new T.MeshBasicMaterial({ color: 0xffbe4d }),
-    )
+    const core = halo(cloud, 2.25, 0, 0xffda78)
+    const cue = w.cue('flak', cloud, 1 / 0.15, (i * 0.347) / 0.15)
     w.frames.push((t) => {
-      const u = (t * 0.15 + i * 0.347) % 1
+      const u = age(t, cue) * 0.15
       cloud.scale.setScalar((0.68 + (i % 3) * 0.44) * (0.4 + ease(u * 7) * 0.55 + u * 0.44))
       cloud.position.set(x + u * u * 3, y + u * 4, z)
       for (const [k, layer] of layers.entries()) {
