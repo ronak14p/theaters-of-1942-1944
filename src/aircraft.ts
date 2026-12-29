@@ -121,7 +121,7 @@ function canopy(w: World, g: T.Object3D, trim: number, cargo: boolean) {
       const a = (j * pi) / 10
       return [width * cos(a), 0.361 + (peak - 0.361) * sin(a) ** 0.58, z]
     })
-    pipe(g, trim, arch, 0.021, 10)
+    pipe(g, trim, arch, !cargo && z === -1.25 ? 0.013 : 0.021, 10)
     return arch
   })
   loft(glass, 0x6594a7, rings, true)

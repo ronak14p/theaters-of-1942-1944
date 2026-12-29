@@ -106,7 +106,7 @@ function windSmoke(w: World, g: T.Group, start: number, fire: boolean) {
       fire: { value: Number(fire) },
       dawn: { value: Number(w.index === 0) },
     },
-    vertexShader: `uniform float clock,dawn,winter;
+    vertexShader: `uniform float clock,dawn,winter,fire;
  varying vec2 sampleUV; varying float u,seed,visibility;
  void main(){
  seed=float(gl_InstanceID);u=fract(seed/29.+clock*.082);
@@ -119,6 +119,9 @@ function windSmoke(w: World, g: T.Group, start: number, fire: boolean) {
  // the lens would otherwise turn an entire shot opaque in a single frame.
  float span=size*length(modelMatrix[0].xyz);
  visibility=smoothstep(.76,1.72,-mv.z/span);
+ // Near the landing party, fade the overlapping cold puffs as a column.
+ // Leave distant smoke and the brighter oil fires at full strength.
+ visibility*=mix(1.,smoothstep(7.5,15.,-mv.z),dawn*(1.-fire));
  mv.xy+=mat2(cos(a),-sin(a),sin(a),cos(a))*position.xy*span;
  gl_Position=projectionMatrix*mv;sampleUV=uv;
  }`,
@@ -335,13 +338,13 @@ export function splash(
 
 export function tracer(
   w: World,
-  from: Point,
+  from: Point | T.Object3D,
   to: Point,
   period: number,
   offset: number,
   parent: T.Object3D = w.scene,
 ) {
-  const a = v(...from),
+  const a = Array.isArray(from) ? v(...from) : v(0, 0, 0),
     b = v(...to)
   const mat = new T.ShaderMaterial({
     transparent: true,
@@ -382,9 +385,13 @@ export function tracer(
   const cue = w.cue('gun', flash, period, offset)
   w.frames.push((t) => {
     const u = age(t, cue)
+    if (!Array.isArray(from)) {
+      parent.worldToLocal(from.getWorldPosition(a))
+      flash.position.copy(a)
+    }
     m.visible = u < 0.48
     flash.visible = u < 0.14
-    flash.scale.setScalar(2.24 + sin(80 * u) * 0.76)
+    flash.scale.setScalar((2.24 + sin(80 * u) * 0.76) * (Array.isArray(from) ? 1 : 0.53))
     m.position.lerpVectors(a, b, clamp(u / 0.48))
     m.position.y += sin((u / 0.48) * pi) * 0.68
     mat.uniforms.path.value.subVectors(b, a)
@@ -431,7 +438,8 @@ export function flak(w: World) {
   w.scene.add(field)
   const matrix = new T.Matrix4()
   for (let i = 0; i < cells; i++) {
-    const x = w.rand() * 116 - 61,
+    // Leave a corridor beside the lead cockpit on its low pass.
+    const x = w.rand() * 116 - 61 - (i === 8 ? 2.65 : 0),
       z = w.rand() * 107 - 79,
       y = w.rand() * 24 + 14
     const cloud = group(w.scene, x, y, z)

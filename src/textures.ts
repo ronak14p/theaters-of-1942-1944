@@ -462,10 +462,10 @@ export function film(kind: Film) {
     }
     if (kind === 'rotor') {
       const blade = 0.5 + 0.5 * Math.cos(3 * angle + r * 0.84)
-      const tip = clamp(1 - Math.abs(r - 0.92) * 15)
+      const tip = clamp(1 - Math.abs(r - 0.947) * 58)
       opacity =
         clamp((1 - 1 / size - r) * 20) *
-        (0.073 + blade ** 6 * 0.24 + tip * 0.13) *
+        (0.073 + blade ** 6 * 0.24 + tip * 0.21) *
         clamp((r - 0.07) * 8)
       light = 0.75 + 0.16 * blade
       bytes.set([255 * light, 240 * light, 255 * light * (1 - tip * 0.71), 255 * opacity], 4 * i)

@@ -471,6 +471,30 @@ describe.each([0, 1, 2])('rendering theater %i', (index) => {
     }
   })
 
+  if (index === 1) {
+    it('fires the tracer volley from the moving Panther muzzle', () => {
+      const muzzle = w.tanks[1].userData.muzzle as T.Sprite
+      w.tick(31.5)
+      const gun = w.cues.find((c) => c.kind === 'gun' && c.source.visible)!
+      expect(
+        gun.source.getWorldPosition(v(0, 0, 0)).distanceTo(muzzle.getWorldPosition(v(0, 0, 0))),
+      ).toBeLessThan(0.001)
+    })
+
+    it('brakes the relief column before the lead gun reaches the Sherman rear deck', () => {
+      const hero = w.tanks[0],
+        lead = w.tanks.find((o) => o.userData.relief)!
+      for (let i = 0; i <= 120; i++) {
+        w.tick(88 + i / 60)
+        const muzzle = lead.userData.muzzle as T.Sprite
+        const tip = hero.worldToLocal(muzzle.getWorldPosition(v(0, 0, 0)))
+        expect(tip.z).toBeGreaterThan(3.5)
+        expect(lead.position.z).toBeGreaterThan(3.7)
+      }
+      expect(lead.position.z).toBeCloseTo(3.76)
+    })
+  }
+
   if (index === 1)
     it('separates adjacent supply canopies throughout their descent', () => {
       const chutes = w.scene.children.filter((o) => o.userData.unit === 4)

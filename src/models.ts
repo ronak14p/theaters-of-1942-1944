@@ -1241,6 +1241,7 @@ export function tank(
   const flash = halo(barrel, 6.13, 0, 0xffc65d)
   flash.material.map = film('blast')
   flash.position.z = muzzle - 0.13
+  g.userData.muzzle = flash
   const smoke = puff(barrel, winter ? 0xc2bead : 0xb8a989)
   const cue =
     status === 'active' ? w.cue('cannon', flash, 6, panther ? 2.7 : 0.3 + order * 1.89) : undefined

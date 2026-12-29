@@ -353,6 +353,8 @@ try {
     if (i === 1) await inspectorLayouts()
     await page.setViewportSize({ width: 390, height: 844 })
     await seek(6)
+    await separated('#phases span:first-child', '#play')
+    await separated('#phases span:last-child', '#speed')
     await capture(name + '-mobile')
     await seek([34, 29, 55.6][i])
     await capture(name + '-mobile-action')

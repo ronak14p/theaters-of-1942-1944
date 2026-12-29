@@ -25,7 +25,7 @@ export function omaha(w: World) {
         3.1,
         j * 0.16 + Math.abs(x) * 0.12,
       )
-    const vent = x + 4.91
+    const vent = x + (x === -21 ? 1.64 : 4.91)
     plume(w, vent, floor(vent, -29) - 0.46, -29, 1.22 + r() * 0.55, false)
   }
   // Leave continuous corridors through the beach for the three moving
@@ -92,7 +92,7 @@ export function omaha(w: World) {
         a,
       )
     }
-    plume(w, x, height(x, z, false), z, fire || 0.61, !!fire)
+    plume(w, x, height(x, z, false), z, fire || 0.42, !!fire)
   }
   const landfall = 11
   craft(w, -3, 18, landfall)
@@ -183,7 +183,11 @@ export function omaha(w: World) {
       g.position.set(x, height(x, z, false), z)
     })
   }
-  for (let i = 0; i < 8; i++) splash(w, i * 7 - 24, 11 + r() * 9, 1.2 + r(), -i * 1.59)
+  for (let i = 0; i < 8; i++) {
+    // Set the closest impact outside the opening view of the Sherman.
+    const x = i === 4 ? 7.4 : i * 7 - 24
+    splash(w, x, 11 + r() * 9, (1.2 + r()) * (i === 4 ? 0.76 : 1), -i * 1.59)
+  }
   for (let j = 0; j < 3; j++) {
     const plane = aircraft(w, s, 'fighter')
     if (j === 0)
@@ -293,7 +297,11 @@ export function bastogne(w: World) {
     }
     w.frames.push((t) => {
       relief.visible = t >= 67
-      const travel = 1.28 * Math.max(0, t - 67)
+      // Ease all three vehicles to a stop together. The lead gun traverses
+      // right before reaching the back of the stationary tank.
+      const brake = clamp((t - 88.125) / 1.875)
+      const travel = 1.28 * Math.max(0, t - 67) - 1.2 * brake * brake
+      if (i === 0) relief.userData.turret.rotation.y = -0.58 * ease((t - 83) / 5)
       const z = 32 + i * 8.65 - travel,
         x = -sin(z * 0.13)
       relief.userData.distance = travel
@@ -301,7 +309,7 @@ export function bastogne(w: World) {
       relief.rotation.y = -0.13 * cos(z * 0.13)
     })
   }
-  for (let i = 0; i < 7; i++) tracer(w, [3 + i * 0.37, 2, -12], [-4 + i * 0.82, 1, 5], 5, 2 + i * 0.32)
+  for (let i = 0; i < 7; i++) tracer(w, enemy.userData.muzzle, [-4 + i * 0.82, 1, 5], 5, 2 + i * 0.32)
   for (const x of [-19, 19]) {
     const beam = mesh(
       s,
