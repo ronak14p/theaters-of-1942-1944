@@ -149,28 +149,28 @@ type Rail = [Point, Point, Point, Point]
 const rails: Rail[][] = [
   [
     [
-      [6.5, 5.8, 27],
-      [-2, 4.08, 5],
-      [4, 3.5, 19],
-      [-3, 2.86, 4],
+      [4.98, 5.75, 28.28],
+      [-3.7, 2.12, 6],
+      [2.4, 3.6, 20],
+      [-3, 1.91, 4],
     ],
     [
-      [-7.6, 2.35, -1.4],
+      [2.78, 2.83, -2.6],
       [-3, 1.26, 4.5],
-      [-7.6, 3.35, -13],
+      [1.2, 3.65, -13],
       [-3, 2.16, -5],
     ],
     [
-      [14, 6.75, -5.5],
-      [5, 2, -10],
-      [11, 4.8, -7],
-      [5, 3.1, -15],
+      [14.3, 6.51, -17.25],
+      [5.04, 2.38, -10.4],
+      [13.38, 7.77, -23.8],
+      [5.04, 3.51, -16.55],
     ],
     [
-      [-10, 8, -10],
-      [-10, 5, -23],
-      [-9, 13, -19],
-      [-10, 9, -31],
+      [-9.3, 10.9, -11],
+      [-10, 7, -23],
+      [-12.7, 14.39, -27],
+      [-10.83, 10.46, -39],
     ],
   ],
   [
@@ -254,19 +254,37 @@ export function shot(index: number, t: number, portrait = false) {
     eye[0] = mix(eye[0], -6.5 - 1.5 * u0, k)
     eye[2] = mix(eye[2], 19.8 - 0.4 * u0, k)
   }
-  if (portrait && index === 0 && p === 0) {
-    target[0] = -3
-    target[2] = 8
-    target[1] = 2.5
+  if (!portrait) return { target, eye }
+  // Let the portrait correction travel with its rail at the joins.
+  const weight = (segment: number) => (p === segment ? blend : p === segment + 1 ? 1 - blend : 0)
+  let pullback = 1.24
+  if (index === 0) {
+    target[0] -= 1.64 * weight(0)
+    target[2] = mix(target[2], 8, weight(0))
+    target[1] = mix(target[1], 1.94, weight(0))
+    eye[0] -= 2.64 * weight(1)
+    eye[1] += 1.17 * weight(1) + 2.28 * weight(2)
+    eye[2] += 2.11 * weight(2)
+    target[0] += 0.4 * weight(2)
+    target[2] -= 1.17 * weight(2)
+    pullback += 0.54 * weight(2)
+  } else if (index === 1) {
+    target[0] = mix(target[0], 3.08, weight(1))
+    target[2] = mix(target[2], -15.31, weight(1))
+    target[1] = mix(target[1], 1.475, weight(1))
+    pullback = 1.38 + 0.16 * weight(3)
+  } else {
+    pullback = 1.42 - 0.4 * weight(3)
+    if (p === 3) {
+      // The last phone shot follows the fleet diagonally so all three fires
+      // fall within the narrow field of view. Keep a reachable orbit pivot.
+      const high = lerpPoint([112, 149, 133], [78, 157, 150], ease(u))
+      const aim = lerpPoint([17, 3, -42], [6, 3, -42], ease(u))
+      return {
+        eye: lerpPoint(lerpPoint(target, eye, pullback), high, blend),
+        target: lerpPoint(target, lerpPoint(high, aim, 0.54), blend),
+      }
+    }
   }
-  return {
-    target,
-    eye: portrait
-      ? lerpPoint(
-          target,
-          eye,
-          index === 2 ? 1.42 - 0.4 * (p === 3 ? blend : 0) : index === 1 ? 1.38 : 1.24,
-        )
-      : eye,
-  }
+  return { target, eye: lerpPoint(target, eye, pullback) }
 }

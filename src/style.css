@@ -756,9 +756,10 @@ input {
   }
   #strip {
     height: 77px;
+    padding-top: 11px;
   }
   #phases {
-    top: 51px;
+    top: 61px;
   }
   #tools {
     gap: 0;

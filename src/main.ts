@@ -7,6 +7,7 @@ import {
   solids,
   mount,
   globalSpace,
+  frameInspection,
   resizeViewport,
   followSubject,
 } from './views'
@@ -19,7 +20,8 @@ import { Sound } from './audio'
 import { createWorld } from './world'
 import { advance, clamp, phase, phases, shot, stories, switchStory } from './story'
 import { v, World } from './kit'
-const $ = <E extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<E>(selector)!
+const $ = <E extends HTMLElement = HTMLElement>(selector: string) =>
+  document.querySelector<E>(selector)!
 const canvas = $<HTMLCanvasElement>('canvas')
 const fallback = () => {
   $('main').hidden = false
@@ -40,7 +42,23 @@ const icons = {
 function icon(id: keyof typeof icons) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[id] + '"/></svg>'
 }
-function run() {
+type Resume = {
+  index: number
+  time: number
+  speed: number
+  low: boolean
+  riding: number
+  yaw: number
+  pitch: number
+  director: boolean
+  eye: T.Vector3
+  aim: T.Vector3
+}
+let shutdown: (() => void) | undefined
+function run(resume?: Resume) {
+  $('main').hidden = true
+  $('#hud').hidden = canvas.hidden = false
+  delete canvas.dataset.calls
   const events = new AbortController()
   const { signal } = events
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false })
@@ -56,8 +74,8 @@ function run() {
   document.addEventListener('visibilitychange', () => music.visibility(document.hidden), { signal })
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   let state = switchStory(0),
-    playing = !reduced,
-    speed = 1,
+    playing = !resume && !reduced,
+    speed = resume?.speed ?? 1,
     dirty = true,
     prior = -1,
     hidden = false
@@ -91,17 +109,17 @@ function run() {
     ][state.index]
     orbit.enabled = riding < 0 && !on
   }
-  function ride(index: number) {
+  function ride(index: number, restoring = false) {
     setDirector(false)
     inspector(false)
     riding = index
     const seat = world.seats[index]
-    if (seat.slug === 'canopy' && (state.time <= 44 || state.time > 66)) {
+    if (!restoring && seat.slug === 'canopy' && (state.time <= 44 || state.time > 66)) {
       strikes.clear()
       music.seek()
       state.time = 52
     }
-    if (seat.slug === 'bomb' && !(state.time % 40 < 3.2)) {
+    if (!restoring && seat.slug === 'bomb' && !(state.time % 40 < 3.2)) {
       strikes.clear()
       music.seek()
       state.time = 40.1
@@ -141,10 +159,15 @@ function run() {
     point = v(0, 0, 0)
   let focusStart = 0,
     selectedObject: T.Object3D | undefined
+  function composeView() {
+    const card = state.selected >= 0 && !hidden ? $('aside').getBoundingClientRect() : undefined
+    frameInspection(camera, innerWidth, innerHeight, card)
+    dirty = true
+  }
   function resize() {
     resizeViewport(camera, renderer, innerWidth, innerHeight, factor)
     graphics.resize()
-    dirty = true
+    composeView()
   }
   resize()
   window.addEventListener('resize', resize, { signal })
@@ -181,6 +204,7 @@ function run() {
         item[2] +
         '</em><button id="back">All units</button>'
       : ''
+    composeView()
     if (item)
       $('#back').onclick = () => {
         state.selected = -1
@@ -261,18 +285,24 @@ function run() {
   function cinema() {
     hidden = !hidden
     $('#hud').hidden = hidden
+    composeView()
   }
   async function sound() {
     try {
       if (music.muted) await music.enable(state.index)
       else music.set(music.volume, true)
-      $('#sound').innerHTML = music.muted ? icon('mute') + 'Enable Stereo Sound' : icon('sound') + 'Mute'
+      $('#sound').innerHTML = music.muted
+        ? icon('mute') + 'Enable Stereo Sound'
+        : icon('sound') + 'Mute'
       $('#sound').title = music.muted ? 'Enable stereo sound (M)' : 'Mute (M)'
       volume.hidden = music.muted
     } catch {
       $('#sound').textContent = 'Sound unavailable'
     }
   }
+  volume.hidden = true
+  $('#sound').title = 'Enable stereo sound (M)'
+  $('#speed').textContent = speed + '×'
   volume.oninput = () => music.set(+volume.value / 100)
   $('#sound').innerHTML = icon('sound') + 'Enable Stereo Sound'
   $('#sound').onclick = sound
@@ -327,7 +357,10 @@ function run() {
   let x = 0,
     y = 0,
     wasDirector = false
-  canvas.addEventListener('pointerdown', () => (wasDirector = state.director), { capture: true, signal })
+  canvas.addEventListener('pointerdown', () => (wasDirector = state.director), {
+    capture: true,
+    signal,
+  })
   canvas.addEventListener(
     'pointerdown',
     (e) => {
@@ -423,7 +456,7 @@ function run() {
   function frame(now: number) {
     const delta = clamp((now - last) / 1000, 0, 0.25)
     last = now
-    if (!playing && !dirty && !keys.size && !strikes.active) return
+    if (!playing && !dirty && !keys.size && (!strikes.active || delta === 0)) return
     dirty = false
     // A bounded pixel budget lets low-power devices favor motion over resolution.
     if (playing && delta > 0) {
@@ -456,7 +489,6 @@ function run() {
     } else if (state.selected >= 0) {
       const obj = selectedObject ?? world.units[state.selected].obj
       point.copy(center(obj))
-      if (innerWidth <= 680 && !hidden) point.y -= obj.userData.radius * 0.29
       if (follow) {
         followSubject(camera, orbit.target, point)
       } else {
@@ -517,15 +549,25 @@ function run() {
     seek.style.setProperty('--p', (t / 90) * 100 + '%')
   }
   const params = new URLSearchParams(location.search)
-  change(Math.max(0, slugs.indexOf(params.get('scene') || '')))
-  state.time = clamp(Number(params.get('t')) || 0, 0, 90)
-  const seat = world.seats.findIndex((s) => s.slug === params.get('cam'))
-  if (seat >= 0) ride(seat)
-  else if (params.get('cam') === 'free') {
-    reset()
+  change(resume?.index ?? Math.max(0, slugs.indexOf(params.get('scene') || '')))
+  state.time = resume?.time ?? clamp(Number(params.get('t')) || 0, 0, 90)
+  if (resume && graphics.capable && graphics.low !== resume.low) {
+    graphics.toggle(world)
+    quality()
+  }
+  const seat = resume?.riding ?? world.seats.findIndex((s) => s.slug === params.get('cam'))
+  if (seat >= 0) {
+    ride(seat, !!resume)
+    yaw = resume?.yaw ?? 0
+    pitch = resume?.pitch ?? 0
+  } else if (resume ? !resume.director : params.get('cam') === 'free') {
+    if (resume) {
+      camera.position.copy(resume.eye)
+      orbit.target.copy(resume.aim)
+    } else reset()
     setDirector(false)
   }
-  const dispose = startLoop(
+  shutdown = startLoop(
     canvas,
     frame,
     () => {
@@ -544,9 +586,24 @@ function run() {
       renderer.dispose()
     },
     fallback,
+    // Resume paused at the same camera and instant. Sound always requires
+    // a fresh gesture. Pending strikes belong to the lost renderer.
+    () =>
+      run({
+        index: state.index,
+        time: state.time,
+        speed,
+        low: graphics.low,
+        riding,
+        yaw,
+        pitch,
+        director: state.director,
+        eye: camera.position.clone(),
+        aim: orbit.target.clone(),
+      }),
   )
-  import.meta.hot?.dispose(dispose)
 }
+import.meta.hot?.dispose(() => shutdown?.())
 if (canvas.getContext('webgl2', { antialias: true })) {
   run()
 } else fallback()

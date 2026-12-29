@@ -40,14 +40,20 @@ Offer three mounted cameras per scene. Preserve selection as a moving subject is
 
 Capture every phase, a ride, a paused salvo and portrait playback. Check focused controls with the keyboard, hardware-independent draw counts, direct links, image downloads and graphics teardown.
 
+## 7. Sculpt and light the three theaters
+
+Build flared hulls, recessed hangars, a rigged bridge, airfoil wings, framed canopies, cast turrets, working bogies and ribbed ramps from lofts, turned profiles and beveled plates. Bake rigid pieces together and instance the moving joints. Generate matching base color, normal and roughness maps from the same seeded fields. Keep the scuffs, seams and markings legible at inspection distance. Turn the squads into each bend, solve the knees and plant each boot on the visible ground.
+
+Light each sky and its reflections together. Displace the ocean with intersecting Gerstner waves, attach foam to each hull, and soften the beach break. Stage flak, spray, wind-driven smoke, embers and snow against the horizon. Inspect every unit and ride, then check both camera formats, squad spacing, shader compilation, resource reuse and recovery after context loss.
+
 ### Tuning guide
 
 | Change | Source | Starting value |
 | --- | --- | --- |
-| Solar elevation and atmospheric falloff | `src/air.ts` in `atmosphere` | Omaha direction −0.81, 0.273, −1 before normalization |
-| Exposure, bloom strength, radius and threshold | `src/graphics.ts` in `pipeline` | 1.04, 0.32, 0.32, 1.0 |
+| Solar elevation and atmospheric falloff | `src/environment.ts` in `palettes` | Omaha direction −0.81, 0.292, −1 before normalization |
+| Exposure, bloom strength, radius and threshold | `src/graphics.ts` in `pipeline` | 1.10 / 1.07 / 0.94 per theater, then 0.235, 0.36, 1.14 |
 | Shadow budget | `src/graphics.ts` in `configure` | 2048 square, 1024 in Lite |
-| Infantry clearance and armor lanes | `src/models.ts` in `craft` and `src/height.ts` | Keep infantry 3.03 meters from each tank path |
+| Infantry clearance and armor lanes | `src/models.ts` in `craft` and `src/height.ts` | Allow 3.075 m plus file spacing beside each Sherman path |
 | Camera staging | `src/story.ts` in `rails` | Four shots of 22.5 seconds each |
 | Live effects | `src/strike.ts` in `Strikes` | Six slots, 1.08 s first shell, 2.4 s dive |
 | Stereo distance delay | `src/audio.ts` in `impact` | Distance divided by 343 m/s |
