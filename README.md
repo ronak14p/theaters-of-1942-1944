@@ -1,0 +1,65 @@
+# Theaters of 1942–1944
+
+An interactive 3D WWII historical battle diorama for the browser. Follow the director, freeze a moment and move among the models, or pick a vehicle to read its field card. The exhibit opens directly into Omaha Beach without an account, backend, audio download or remote asset service.
+
+| Theater | Look for |
+| --- | --- |
+| Omaha Beach · June 6, 1944 | The landing ramps lower into the surf. At 0:26 the camera turns back toward the soldiers leaving the boats. |
+| Bastogne · December 22, 1944 | Follow the Sherman through a frozen crossroads. At 0:52 look up for cargo canopies. |
+| Midway · June 4, 1942 | Watch the approach from astern, then inspect the island and deck during the strike. |
+
+Each 90-second sequence is a stylized composite. Times on the HUD identify the opening scene in local historical time. Placement, weather, formations and scale are illustrative. The Bastogne sequence compresses several days, including resupply and relief. The four phase names describe the camera sequence, not a formal military chronology.
+
+## Run locally
+
+Use Node.js 22.12 or later, npm and a WebGL 2 browser.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. To check the production build, run the following commands.
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npm run preview
+```
+
+The static site is in `dist/`. Serve this directory over HTTP. Asset URLs are relative, including when hosted under a subdirectory.
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Switch theater | 1, 2, 3 or the header tabs |
+| Play or pause | Space or the circular button |
+| Seek | Drag the timeline to pause at a particular frame |
+| Change speed | Cycle 1×, 2× and 0.5× at bottom right |
+| Director / free orbit | C or camera buttons |
+| Orbit / zoom / pan | Drag, wheel, right drag, or touch drag and two-finger gestures |
+| Move / change altitude | WASD or arrows / Q and E |
+| Return to the current director shot | R |
+| Inspect | Tap a model or open Inspect units. Selecting a supply canopy before the drop seeks to the drop. |
+| Stereo sound | Enable Stereo Sound or M, then adjust the volume slider |
+| Cinema mode | H or the crossed eye. Tap the scene, press H or Escape to return. |
+
+Playback starts paused when reduced motion is requested. Audio requires a deliberate activation. The continuous synthesized ambience runs independently of the visual timeline. Pausing stops new battle cues. Muting silences all layers.
+
+## Screenshots
+
+After building, run `npx playwright install chromium` and `npm run capture`. Alternatively set `CHROMIUM_PATH` to an existing Chromium executable. The script starts a temporary loopback server, uses the SwiftShader software renderer, checks controls, layout and browser errors, then closes Chromium and the server.
+
+The generated files are intentionally outside version control. Find `omaha-desktop.png`, `omaha-closeup.png` and `omaha-mobile.png` in `captures/`, plus the same three views with `bastogne` and `midway` prefixes, and `cinema-mode.png` for an unobstructed carrier view. Use `npm run capture -- my-directory` to choose another output directory.
+
+## How it works
+
+- `src/story.ts` contains the archive cards, captions, timing functions and camera rails. Each world samples the same clock, including when seeking backward.
+- `src/kit.ts` bakes rigid geometry into vertex-colored meshes and keeps moving joints independent. Scene construction uses a seeded generator. The three worlds are cached on first use.
+- `src/models.ts`, `land.ts`, `height.ts` and `pacific.ts` assemble the people, vehicles and landscapes. `src/air.ts` contains the sky and water shaders, glow texture and instanced particle fields.
+- `src/main.ts` joins Three.js, OrbitControls and the HTML interface. `src/audio.ts` builds the Web Audio graph from oscillators, filtered noise, gain envelopes and stereo panners.
+- `tests/story.test.ts` exercises scene transforms, repeatability, camera limits, model cards, playback, switching and audio lifecycle. The Playwright capture runs against the built site.
+
+See [PROMPTS.md](PROMPTS.md) for the remix brief. The project code and generated artwork are provided under the [MIT license](LICENSE). Library dependencies retain their own licenses.

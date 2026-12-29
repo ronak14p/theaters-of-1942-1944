@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#131917" />
+    <link rel="icon" href="data:," />
+    <title>Theaters of 1942–1944 · Interactive Battle Dioramas</title>
+  </head>
+  <body>
+    <canvas
+      aria-label="Interactive three-dimensional battlefield. Drag to orbit, wheel to zoom. Select a unit for details."
+    ></canvas>
+    <div id="fade"></div>
+    <div id="hud">
+      <header>
+        <div id="brand">
+          <svg viewBox="0 0 76 40" aria-hidden="true">
+            <path d="M38 1l5 14 15 .5-12 9 4 14-12-8.4L26 38l4-14-12-9L33 15Z" />
+            <path
+              d="M0 11h29l-1 2H2zm4 5h11l4 3H7zm5 6h13l3 3H12zm5 6h10l-1 3h-6zm62-17H47l1 2h26zm-4 5H61l-4 3h12zm-5 6H54l-3 3h13zm-5 6H52l1 3h6z"
+            />
+          </svg>
+          <div>THEATERS<small>1942 &nbsp;—&nbsp; 1944</small></div>
+        </div>
+        <nav aria-label="Theaters"></nav>
+        <div id="tools">
+          <button id="sound" title="Enable stereo sound (M)"></button>
+          <input
+            type="range"
+            id="volume"
+            aria-label="Sound volume"
+            min="0"
+            max="100"
+            value="52"
+            hidden
+          />
+          <button id="hide" title="Hide UI (H)" aria-label="Hide UI"></button>
+        </div>
+      </header>
+      <footer>
+        <div id="info">
+          <section id="title">
+            <div id="dateline"></div>
+            <h1></h1>
+            <p id="caption"></p>
+          </section>
+          <div id="actions">
+            <button id="inspect" aria-expanded="false"></button>
+            <div id="camera">
+              <button id="director" title="Director (C)"></button
+              ><button id="free" title="Drag to orbit · WASD to fly · R to reset"></button>
+            </div>
+          </div>
+        </div>
+        <aside hidden>
+          <div id="indexHead">
+            <span>UNIT INSPECTOR</span><button id="close" aria-label="Close inspector">×</button>
+          </div>
+          <div id="list"></div>
+          <div id="details"></div>
+        </aside>
+        <div id="strip">
+          <button id="play" title="Play or pause (Space)"></button>
+          <time>0:00</time>
+          <div id="track">
+            <div id="phases"></div>
+            <input
+              id="seek"
+              type="range"
+              aria-label="Battle timeline"
+              min="0"
+              max="90"
+              step=".01"
+              value="0"
+            />
+          </div>
+          <span id="end">1:30</span>
+          <button id="speed" title="Change playback speed">1×</button>
+        </div>
+      </footer>
+    </div>
+    <main hidden>
+      <h1>Theaters of 1942–1944</h1>
+      <p>WebGL 2 is unavailable. Open this exhibit in a browser with 3D graphics enabled.</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
