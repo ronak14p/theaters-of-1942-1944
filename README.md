@@ -1,5 +1,7 @@
 # Theaters of 1942–1944
 
+**Live playable demo:** [https://theaters-1942-1944.pages.dev](https://theaters-1942-1944.pages.dev) · **Remix prompts:** [PROMPTS.md](./PROMPTS.md)
+
 ![Theaters of 1942–1944 — Midway Finale](./public/social-card.png)
 
 An interactive 3D WWII historical battle diorama for the browser. Follow the director, freeze a moment and move among the models, or pick a vehicle to read its field card. The exhibit opens directly into Omaha Beach without an account, backend, audio download or remote asset service.
